@@ -50,6 +50,7 @@ import { cancelRun, isLoopRun, liveRuns, loopIdOfRun, loopRunItem, setRunPaused,
 import { appendRunRecord, decodeFactoryFields, loadRunRecord, readRecentRuns, runRecordPath, runTrigger, setRunRecordShip, type FactoryRunFields, type LoopRunIndexEntry } from "./history.ts";
 import { finishLoopRun } from "./run-finish.ts";
 import { prepareLoopRun } from "./run-start.ts";
+import { missingSkillsRefusal } from "./required-skills.ts";
 import { branchDiscardRefusal, lastShipUrl } from "./loop-branch.ts";
 import { loadRunTombstones, tombstonesOfLoop, withTombstones } from "./run-tombstones.ts";
 import { setupNeeded } from "./loop-setup.ts";
@@ -787,6 +788,8 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
     const useWorktree = loopRunsInWorktree(target, true);
     const batchBlock = batchRollbackReason(target);
     if (batchBlock) { setNotice(batchBlock); return; }
+    const noSkill = await missingSkillsRefusal(core, configFor("full", target.config).stages, (line) => setRunLog((l) => [...l, line]));
+    if (noSkill) { setNotice(noSkill); return; }
     const result = await prepareLoopRun({
       host: (command, args) => invokeHost(command, args),
       folderExists: (path) => fs.list(path).then(() => true, () => false),
