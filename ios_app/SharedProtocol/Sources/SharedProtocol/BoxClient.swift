@@ -76,10 +76,14 @@ public final class BoxClient: SyncRemoteStore {
         let (data, resp) = try await transport(req)
         if resp.statusCode == 429 { throw Failure.rateLimited }
         let j = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-        guard resp.statusCode == 200, let a = j["access_token"] as? String, let r = j["refresh_token"] as? String else {
-            throw (j["error"] as? String) == "invalid_client" ? Failure.badClient : Failure.authFailed
+        if resp.statusCode == 200, let a = j["access_token"] as? String, let r = j["refresh_token"] as? String {
+            return Tokens(access: a, refresh: r)
         }
-        return Tokens(access: a, refresh: r)
+        if (j["error"] as? String) == "invalid_client" { throw Failure.badClient }
+        // Only a refusal of the tokens ends the sign-in; a server error must leave the stored tokens for a retry.
+        if resp.statusCode == 400 || resp.statusCode == 401 { throw Failure.authFailed }
+        if resp.statusCode == 200 { throw Failure.badResponse }
+        throw Failure.http(resp.statusCode)
     }
     public static func exchange(code: String, verifier: String, app: App, redirectURI: String = BoxClient.redirectURI,
                                 transport: @escaping Transport = BoxClient.urlSessionTransport) async throws -> Tokens {
@@ -124,10 +128,18 @@ public final class BoxClient: SyncRemoteStore {
     }
     private func items(_ id: String) async throws -> [[String: Any]]? {
         guard BoxReadClient.validId(id) else { throw Failure.badResponse }
-        let (data, resp) = try await send { URLRequest(url: URL(string: "\(Self.api)/folders/\(id)/items?fields=id,name,type,size&limit=1000")!) }
-        if resp.statusCode == 404 { return nil }
-        guard resp.statusCode == 200, let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw Failure.http(resp.statusCode) }
-        return j["entries"] as? [[String: Any]] ?? []
+        // Read page by page: a folder with more than 1000 entries would otherwise list only its first page.
+        var all: [[String: Any]] = []
+        for page in 0..<20 {
+            let url = "\(Self.api)/folders/\(id)/items?fields=id,name,type,size&limit=1000&offset=\(page * 1000)"
+            let (data, resp) = try await send { URLRequest(url: URL(string: url)!) }
+            if resp.statusCode == 404 && page == 0 { return nil }
+            guard resp.statusCode == 200, let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw Failure.http(resp.statusCode) }
+            let entries = j["entries"] as? [[String: Any]] ?? []
+            all += entries
+            if entries.count < 1000 { return all }
+        }
+        throw Failure.tooLarge // never report part of a folder as all of it
     }
     private func mkdir(_ parent: String, _ name: String) async throws -> String {
         let (data, resp) = try await send {

@@ -16,10 +16,22 @@ public final class MegaClient: SyncRemoteStore {
     public typealias Sleep = (UInt64) async throws -> Void
 
     nonisolated public static let defaultGateway = URL(string: "https://g.api.mega.co.nz/")!
-    nonisolated private static let urlSession = URLSession(configuration: .ephemeral)
+    nonisolated private static let urlSession: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.timeoutIntervalForResource = 120
+        return URLSession(configuration: c)
+    }()
+    // The file-tree answer shares this transport, so its cap is above a sync file's size.
+    nonisolated private static let readCap = max(SyncPath.maxFileBytes, 16 * 1024 * 1024)
     nonisolated(unsafe) public static let urlSessionTransport: Transport = { request in
-        let (data, response) = try await urlSession.data(for: request)
+        let (bytes, response) = try await urlSession.bytes(for: request)
         guard let http = response as? HTTPURLResponse else { throw Failure.badResponse }
+        // Capped while streaming: a faulty server must not make the app load gigabytes before any size check.
+        var data = Data()
+        for try await b in bytes {
+            if data.count == readCap { throw Failure.tooLarge }
+            data.append(b)
+        }
         return (data, http)
     }
     nonisolated(unsafe) public static let realSleep: Sleep = { try await Task.sleep(nanoseconds: $0) }

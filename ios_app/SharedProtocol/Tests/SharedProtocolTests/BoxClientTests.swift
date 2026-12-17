@@ -108,4 +108,14 @@ struct BoxClientTests {
         #expect(s.revoked.count == 2, "the old refresh token, then the one the late refresh returned")
         await #expect(throws: BoxClient.Failure.authFailed) { _ = try await c.get("S/x.bin") }
     }
+
+    @Test func aServerErrorOnRefreshKeepsTheSignIn() async throws {
+        let s = FakeBoxServer()
+        s.seed("llmide-sync/S/x.bin", Data("1".utf8))
+        let c = client(s)
+        s.access.removeAll()
+        s.failNext["POST /oauth2/token"] = 503
+        await #expect(throws: BoxClient.Failure.http(503)) { _ = try await c.get("S/x.bin") }
+        #expect(try await c.get("S/x.bin") == Data("1".utf8), "the refresh token survived the outage")
+    }
 }

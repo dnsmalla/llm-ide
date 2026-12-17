@@ -22,8 +22,14 @@ public final class SyncHttpsClient: SyncRemoteStore {
         return URLSession(configuration: c, delegate: NoRedirect(), delegateQueue: nil)
     }()
     nonisolated(unsafe) public static let urlSessionTransport: Transport = { request in
-        let (data, response) = try await urlSession.data(for: request)
+        let (bytes, response) = try await urlSession.bytes(for: request)
         guard let http = response as? HTTPURLResponse else { throw Failure.http(0) }
+        // Capped while streaming: a faulty server must not make the app load gigabytes before the size check.
+        var data = Data()
+        for try await b in bytes {
+            if data.count == SyncPath.maxFileBytes { throw Failure.tooLarge }
+            data.append(b)
+        }
         return (data, http)
     }
 
