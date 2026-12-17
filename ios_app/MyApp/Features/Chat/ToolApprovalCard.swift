@@ -61,10 +61,6 @@ struct ToolApprovalCard: View {
 
     @ViewBuilder
     private var details: some View {
-        if let summary = request.summary, !summary.isEmpty {
-            Text(summary).font(DesignSystem.Typography.footnoteFont)
-                .foregroundColor(DesignSystem.Colors.textSecondary)
-        }
         if let path = request.filePath {
             Label(path, systemImage: "doc")
                 .font(DesignSystem.Typography.footnoteFont.monospaced())
@@ -82,6 +78,11 @@ struct ToolApprovalCard: View {
         if let new = request.newString { block(new, tint: DesignSystem.Colors.success, label: "Add") }
         if let preview = request.contentPreview { block(preview, tint: DesignSystem.Colors.success, label: "New file") }
         if let command = request.command { block(command, tint: DesignSystem.Colors.textSecondary, label: "Command") }
+        // After the change itself: model-written text must never push the command out of view.
+        if let summary = request.summary, !summary.isEmpty {
+            Text(summary).font(DesignSystem.Typography.footnoteFont)
+                .foregroundColor(DesignSystem.Colors.textSecondary)
+        }
         if request.truncated {
             Label("Long change — only the start is shown here.", systemImage: "scissors")
                 .font(DesignSystem.Typography.captionFont).foregroundColor(DesignSystem.Colors.textTertiary)
@@ -99,11 +100,12 @@ struct ToolApprovalCard: View {
     private func block(_ text: String, tint: Color, label: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label.uppercased()).font(DesignSystem.Typography.captionFont.weight(.semibold)).foregroundColor(tint)
-            ScrollView(.horizontal, showsIndicators: false) {
-                Text(text).font(DesignSystem.Typography.codeFont).textSelection(.enabled)
-                    .foregroundColor(DesignSystem.Colors.textPrimary)
-            }
-            .padding(8)
+            // Wrapped, never scrolled sideways: the end of a long command must be visible before the user allows it.
+            Text(text).font(DesignSystem.Typography.codeFont).textSelection(.enabled)
+                .foregroundColor(DesignSystem.Colors.textPrimary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(8)
             .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: DesignSystem.Layout.cornerRadiusXS, style: .continuous))
         }
     }
