@@ -10,7 +10,7 @@ export interface PairingProps {
   busy: boolean;
   error: string | null;
   revokedNotice: string | null;
-  onSubmit: (url: string, pin: string) => void;
+  onSubmit: (url: string, pin: string, expectedFingerprint?: string) => void;
   footer?: ReactNode;
 }
 
@@ -23,7 +23,8 @@ const STEPS = [
 type Try = "waiting" | "trying" | "failed";
 interface ScanRun { offer: PairingOffer; urls: string[]; i: number; started: boolean; tries: Try[]; done: boolean }
 // A wrong or throttled PIN is final for the whole code; anything else (unreachable, closed) moves on to the next address.
-const isFinal = (e: string) => /\bPIN\b|Too many attempts/i.test(e);
+// A different desktop at the scanned name is final too: the scan must not fall through to the trust hint for it.
+const isFinal = (e: string) => /\bPIN\b|Too many attempts|not the desktop whose code you scanned/i.test(e);
 
 /** The first screen of the web client: what this browser is connecting to, where the PIN comes from, and one clear form. */
 export function PairingScreen({ initialUrl, busy, error, revokedNotice, onSubmit, footer }: PairingProps) {
@@ -56,7 +57,7 @@ export function PairingScreen({ initialUrl, busy, error, revokedNotice, onSubmit
   // Drives the candidates one at a time through the ordinary pairing attempt: the busy/error props report each outcome.
   useEffect(() => {
     if (!run || run.done) return;
-    if (!run.started) { setRun({ ...run, started: true }); submitRef.current(run.urls[run.i]!, run.offer.pin); return; }
+    if (!run.started) { setRun({ ...run, started: true }); submitRef.current(run.urls[run.i]!, run.offer.pin, run.offer.fingerprint); return; }
     if (busy) { sawBusy.current = true; return; }
     if (!sawBusy.current) return;
     sawBusy.current = false;

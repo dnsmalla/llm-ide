@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { HostConnection, HostApiError, ORIGIN_HINT, PING_MS } from "../src/host-api/connection.ts";
+import { HostConnection, HostApiError, ORIGIN_HINT, PING_MS, SCANNED_MISMATCH } from "../src/host-api/connection.ts";
 
 const CAPS = ["host", "chat", "approvals"];
 const RESULTS = {
@@ -66,6 +66,32 @@ test("no token: needsPin, then the PIN pairs once and the token is stored", asyn
   assert.equal(await h.conn.connect(), "needsPin");
   await h.conn.pair("123456");
   assert.equal(h.conn.state.kind, "ready");
+  assert.equal(h.token(), "t".repeat(43));
+  assert.equal(h.sent.filter((f) => JSON.stringify(f).includes("123456")).length, 1, "the PIN travels in exactly one frame");
+});
+
+const CERT_A = "sha256:" + "A".repeat(43);
+const CERT_B = "sha256:" + "B".repeat(43);
+const helloWith = (certificateFingerprint) => ({ "host.hello": () => ({ result: { ...RESULTS["host.hello"], certificateFingerprint } }) });
+
+test("a host whose certificate differs from the scanned code never receives the PIN", async () => {
+  const h = harness({ script: helloWith(CERT_B) });
+  await assert.rejects(h.conn.connect("123456", CERT_A), (e) => e instanceof HostApiError && e.code === "denied" && e.message === SCANNED_MISMATCH);
+  assert.equal(h.conn.state.kind, "failed");
+  assert.equal(h.sent.filter((f) => JSON.stringify(f).includes("123456")).length, 0, "no frame carries the PIN");
+  assert.deepEqual(h.sent.map((f) => f.command), ["host.hello"]);
+});
+
+test("a host that reports no certificate is refused when a code was scanned", async () => {
+  const h = harness(); // the default hello carries no certificateFingerprint
+  await assert.rejects(h.conn.connect("123456", CERT_A), (e) => e instanceof HostApiError && e.code === "denied" && e.message === SCANNED_MISMATCH);
+  assert.equal(h.conn.state.kind, "failed");
+  assert.equal(h.sent.filter((f) => JSON.stringify(f).includes("123456")).length, 0, "no frame carries the PIN");
+});
+
+test("a host with the scanned certificate pairs as before", async () => {
+  const h = harness({ script: helloWith(CERT_A) });
+  assert.equal(await h.conn.connect("123456", CERT_A), "ready");
   assert.equal(h.token(), "t".repeat(43));
   assert.equal(h.sent.filter((f) => JSON.stringify(f).includes("123456")).length, 1, "the PIN travels in exactly one frame");
 });

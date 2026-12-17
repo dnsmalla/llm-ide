@@ -123,12 +123,12 @@ export function createAppModel(initialUrl: string, deps: Partial<AppDeps> = {}) 
   };
 
   let initial = initialUrl;
-  const attempt = async (url: string, pin?: string, from: string | null = null) => {
+  const attempt = async (url: string, pin?: string, from: string | null = null, expectedFingerprint: string | null = null) => {
     const s = open(url, from);
     live = s; // so dispose closes it mid-connect
     set({ busy: true, error: null });
     try {
-      const r = await s.connection.connect(pin);
+      const r = await s.connection.connect(pin, expectedFingerprint);
       if (disposed) return;
       if (r === "ready") { d.remember(url); adopt(s); }
       else { const mismatch = s.connection.mismatch; shut(s); live = null; set({ notice: mismatch ? MISMATCH_NOTICE : REVOKED }); }

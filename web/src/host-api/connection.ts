@@ -52,6 +52,8 @@ export interface TokenStore {
   confirm?(): void;
 }
 
+export const SCANNED_MISMATCH = "This is not the desktop whose code you scanned. Show a new code on the desktop and scan it again.";
+
 export const MISMATCH_NOTICE =
   "This address now answers as a different desktop \u2014 pair again. (This is a mismatch check on the certificate fingerprint, " +
   "not a cryptographic pin: the browser already verified TLS.)";
@@ -141,6 +143,7 @@ export class HostConnection implements HostLink {
   #offWake: (() => void) | null = null;
   #wanted = false;
   #pin: string | null = null;
+  #expected: string | null = null;
   #settle: Settle | null = null;
   #hello: HostApiResult<"host.hello"> | null = null;
   #mismatch = false;
@@ -170,7 +173,8 @@ export class HostConnection implements HostLink {
 
   // Contract: the promise settles on the first outcome (ready, needsPin or an error). With a stored token the client
   // keeps reconnecting after a rejection, so callers watch onState; a rejection nobody awaits is not "unhandled".
-  connect(pin?: string): Promise<"ready" | "needsPin"> {
+  // expectedFingerprint: the certificate fingerprint named by the scanned code, or null for manual PIN entry.
+  connect(pin?: string, expectedFingerprint?: string | null): Promise<"ready" | "needsPin"> {
     this.#reject(unreachable("Superseded by a new connect()."));
     const old = this.#socket;
     this.#socket = null; // the old socket's handlers are now stale
@@ -178,6 +182,7 @@ export class HostConnection implements HostLink {
     old?.close(1000);
     this.#wanted = true;
     this.#pin = pin ?? null;
+    this.#expected = expectedFingerprint || null;
     this.#offWake ??= this.#o.onWake(() => this.#wake());
     const p = new Promise<"ready" | "needsPin">((resolve, reject) => { this.#settle = { resolve, reject }; });
     p.catch(() => {});
@@ -272,6 +277,8 @@ export class HostConnection implements HostLink {
       this.#hello = hello;
       this.#caps = this.#known(hello.capabilities);
       const fingerprint = typeof hello.certificateFingerprint === "string" && hello.certificateFingerprint ? hello.certificateFingerprint : null;
+      // The scanned code names the host's certificate: a host without it, or with another one, must not get the PIN.
+      if (this.#expected && fingerprint !== this.#expected) return this.#fail(new HostApiError("denied", SCANNED_MISMATCH));
       this.#o.tokens.observe?.({ fingerprint, hostName: hello.hostName });
       if (!hello.requiresAuth) return this.#ready();
       let token = this.#o.tokens.get();
@@ -313,6 +320,8 @@ export class HostConnection implements HostLink {
     this.#unopened = 0;
     this.#schedulePing();
     this.#pin = null;
+    // The scanned code is checked once, at pairing: later reconnects follow the stored-identity rules.
+    this.#expected = null;
     this.#setState({ kind: "ready" });
     this.#resolve("ready");
     this.#each(this.#onResync);

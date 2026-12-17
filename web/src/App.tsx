@@ -114,7 +114,7 @@ function AppMain({ model: given, sync: givenSync, sources: givenSources }: { mod
   if (screen === "sync") return <SyncTier state={sy} sync={sync} hostPaired={s.session !== null} onSources={openSources} onHost={() => setView("host")} />;
   const linked = !hub && sy.phase !== "none";
   if (s.session && conn) return <SessionApp session={s.session} conn={conn} hub={hub} onForget={model.forget} onChangeAddress={model.changeAddress} onOpenOffline={linked ? () => setView("sync") : undefined} onOpenSources={openSources} />;
-  return <PairingScreen initialUrl={model.initialUrl} busy={s.busy} error={s.error} revokedNotice={s.notice} onSubmit={(u, p) => void model.attempt(u, p)}
+  return <PairingScreen initialUrl={model.initialUrl} busy={s.busy} error={s.error} revokedNotice={s.notice} onSubmit={(u, p, f) => void model.attempt(u, p, null, f ?? null)}
     footer={<>{!syncEntryVisible(s.session?.connection.hello) ? <p className="hub-note">{hubCopy(s.session?.connection.hello)}</p>
       : linked ? <OfflineCopyEntry onOpen={() => setView("sync")} />
       : <SyncLinkEntry onLink={sync.acceptLink} error={sy.phase === "none" ? sy.error : null} />}<SourcesEntry onOpen={openSources} /></>} />;
