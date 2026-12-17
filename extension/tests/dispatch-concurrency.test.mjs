@@ -186,3 +186,29 @@ test('dispatchPlan: an issue POSTed with an unreadable reply is not released, so
     globalThis.fetch = orig;
   }
 });
+
+test('dispatchPlan: a Backlog error that echoes the API key is stored without it', async () => {
+  seedPlan();
+  // Backlog keys have no recognisable shape, so only the exact-key mask can hide this one.
+  const backlogKey = 'zQ9backlogKeyNoShape1';
+  const orig = globalThis.fetch;
+  globalThis.fetch = async () => new Response(
+    JSON.stringify({ errors: [{ message: `Invalid apiKey ${backlogKey}` }] }),
+    { status: 401, headers: { 'Content-Type': 'application/json' } },
+  );
+  try {
+    const res = await dispatchPlan(U, {
+      planId: 'plan1', target: 'backlog', taskIds: ['t1'],
+      config: { space: 'acme.backlog.com', projectId: 1, apiKey: backlogKey, issueTypeId: 1 },
+    });
+    const result = res.results[0];
+    assert.equal(result.status, 'error');
+    assert.ok(result.error.includes('[REDACTED]'), 'the echoed key is replaced by the marker');
+    assert.ok(!result.error.includes(backlogKey), 'returned error must not contain the key');
+    const stored = db.getTaskById(U, 't1').meta.dispatchRetry;
+    assert.ok(stored?.lastError, 'the failure is recorded for retry');
+    assert.ok(!stored.lastError.includes(backlogKey), 'stored lastError must not contain the key');
+  } finally {
+    globalThis.fetch = orig;
+  }
+});

@@ -12,7 +12,7 @@
 
 import { getPlan, mergeTaskMeta, getTaskById, claimTaskForDispatch, releaseTaskDispatchClaim } from '../kb/db.mjs';
 import { pMap } from '../core/p-map.mjs';
-import { redactSecrets } from '../core/redact-secrets.mjs';
+import { redactWithKey } from '../core/redact-secrets.mjs';
 import { jittered } from '../providers/runtime.mjs';
 import { logger } from '../core/logger.mjs';
 import { recordActivity } from '../kb/activity.mjs';
@@ -26,10 +26,12 @@ const log = logger.child({ component: 'dispatcher' });
 // Strip API keys / tokens from external-API error bodies before surfacing
 // them in the response — provider APIs occasionally echo credentials back
 // in 4xx messages (e.g. "Bad credentials for ghp_abc…").
-function redactErrorBody(text) {
+// The request's own secret is masked first: Backlog keys have no recognisable
+// shape, so only an exact-match mask keeps them out of the stored error.
+function redactErrorBody(text, secret) {
   // Use the single-source redactor (core/redact-secrets.mjs) so every provider
   // error sink shares one pattern set — a divergent copy eventually leaks.
-  return redactSecrets(String(text || '')).slice(0, 300);
+  return redactWithKey(String(text || ''), secret).slice(0, 300);
 }
 
 const ALLOWED_TARGETS = new Set(['preview', 'github', 'backlog', 'linear']);
@@ -129,7 +131,7 @@ async function dispatchGithub(userId, { plan, tasks, repo, token, labels = [] })
       });
       const r = await makeTrackerFetch({ secret: token })(url, { method: 'POST', headers, body, redirect: 'error', signal: AbortSignal.timeout(15_000) });
       if (!r.ok) {
-        const err = redactErrorBody(await r.text());
+        const err = redactErrorBody(await r.text(), token);
         releaseTaskDispatchClaim(userId, task.id, DISPATCH_SENTINEL);
         releaseMeetingPlanGroup(userId, 'github', repo, plan.id, task.id);
         return { taskId: task.id, status: 'error', code: r.status, error: err };
@@ -155,7 +157,7 @@ async function dispatchGithub(userId, { plan, tasks, repo, token, labels = [] })
       // Network error / timeout — free both claims so a retry can re-dispatch.
       releaseTaskDispatchClaim(userId, task.id, DISPATCH_SENTINEL);
       releaseMeetingPlanGroup(userId, 'github', repo, plan.id, task.id);
-      return { taskId: task.id, status: 'error', error: String(err?.message || err).slice(0, 300) };
+      return { taskId: task.id, status: 'error', error: redactErrorBody(err?.message || err, token) };
     }
   });
 }
@@ -221,7 +223,7 @@ async function dispatchBacklog(userId, { plan, tasks, space, projectId, apiKey, 
       // 3xx replay this credentialed POST to another host.
       const r = await makeTrackerFetch({ secret: apiKey })(url, { method: 'POST', headers, body: params.toString(), redirect: 'error', signal: AbortSignal.timeout(15_000) });
       if (!r.ok) {
-        const err = redactErrorBody(await r.text());
+        const err = redactErrorBody(await r.text(), apiKey);
         releaseTaskDispatchClaim(userId, task.id, DISPATCH_SENTINEL);
         return { taskId: task.id, status: 'error', code: r.status, error: err };
       }
@@ -242,7 +244,7 @@ async function dispatchBacklog(userId, { plan, tasks, space, projectId, apiKey, 
         return { taskId: task.id, status: 'error', error: 'Backlog issue was created but could not be recorded locally; not re-dispatched' };
       }
       releaseTaskDispatchClaim(userId, task.id, DISPATCH_SENTINEL);
-      return { taskId: task.id, status: 'error', error: String(err?.message || err).slice(0, 300) };
+      return { taskId: task.id, status: 'error', error: redactErrorBody(err?.message || err, apiKey) };
     }
   });
 }
@@ -294,7 +296,7 @@ async function dispatchLinear(userId, { plan, tasks, teamId, apiKey, projectId }
         signal: AbortSignal.timeout(15_000),
       });
       if (!r.ok) {
-        const err = redactErrorBody(await r.text());
+        const err = redactErrorBody(await r.text(), apiKey);
         releaseTaskDispatchClaim(userId, task.id, DISPATCH_SENTINEL);
         return { taskId: task.id, status: 'error', code: r.status, error: err };
       }
@@ -305,7 +307,7 @@ async function dispatchLinear(userId, { plan, tasks, teamId, apiKey, projectId }
         releaseTaskDispatchClaim(userId, task.id, DISPATCH_SENTINEL);
         return {
           taskId: task.id, status: 'error', code: 200,
-          error: data.errors.map((e) => e.message).join('; ').slice(0, 300),
+          error: redactErrorBody(data.errors.map((e) => e.message).join('; '), apiKey),
         };
       }
       const issue = data?.data?.issueCreate?.issue;
@@ -327,7 +329,7 @@ async function dispatchLinear(userId, { plan, tasks, teamId, apiKey, projectId }
         return { taskId: task.id, status: 'error', error: 'Linear issue was created but could not be recorded locally; not re-dispatched' };
       }
       releaseTaskDispatchClaim(userId, task.id, DISPATCH_SENTINEL);
-      return { taskId: task.id, status: 'error', error: String(err?.message || err).slice(0, 300) };
+      return { taskId: task.id, status: 'error', error: redactErrorBody(err?.message || err, apiKey) };
     }
   });
 }
