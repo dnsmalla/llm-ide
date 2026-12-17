@@ -1,5 +1,6 @@
 // Hub Agent sessions for the Duet sidebar. It reads the same "hub" chat runtime and the same shared session-list
 // store as HubAgent's ChatScreen, so ordering, selection and New chat stay in sync without a second fetch.
+import { useRef } from "react";
 import { chatRuntime } from "../chat/surface.tsx";
 import { useSessionList } from "../chat/session-list.ts";
 import { claimSession } from "../chat/surface-sessions.ts";
@@ -12,7 +13,11 @@ export default function DuetSessions({ onOpenHub }: { onOpenHub: () => void }) {
 
   const open = (id: string) => { runtime.ui.setActiveId(id); onOpenHub(); };
 
+  const creating = useRef(false);
   const create = async () => {
+    // A double click must not create two chats.
+    if (creating.current) return;
+    creating.current = true;
     try {
       const s = await runtime.store.createSession({ projectId: remoteProjectId() ?? undefined });
       claimSession("hub", s.id);
@@ -22,6 +27,8 @@ export default function DuetSessions({ onOpenHub }: { onOpenHub: () => void }) {
       onOpenHub();
     } catch (e) {
       sessionList.list.setError(e instanceof Error ? e.message : "A new Hub Agent chat could not be created.");
+    } finally {
+      creating.current = false;
     }
   };
 
