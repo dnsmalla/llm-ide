@@ -150,6 +150,28 @@ test('dispatchPlan: a failed dispatch releases the claim so a retry can re-dispa
   }
 });
 
+test('dispatchPlan: a Backlog or Linear ticket POSTed with an unreadable reply is not released, so a retry does not file it again', async () => {
+  const targets = [
+    { target: 'backlog', config: { space: 'acme.backlog.com', projectId: 1, apiKey: 'bk-test', issueTypeId: 1 } },
+    { target: 'linear', config: { teamId: 'team-1', apiKey: 'lin-test' } },
+  ];
+  for (const { target, config } of targets) {
+    seedPlan();
+    const orig = globalThis.fetch;
+    let posts = 0;
+    // 200 OK, but the body is not JSON: the ticket exists on the provider.
+    globalThis.fetch = async () => { posts += 1; return new Response('<html>oops</html>', { status: 200 }); };
+    try {
+      const first = await dispatchPlan(U, { planId: 'plan1', target, taskIds: ['t1'], config });
+      assert.equal(first.results[0].status, 'error', `${target}: the local failure is reported`);
+      await dispatchPlan(U, { planId: 'plan1', target, taskIds: ['t1'], config });
+      assert.equal(posts, 1, `${target}: a retry must not POST a second ticket`);
+    } finally {
+      globalThis.fetch = orig;
+    }
+  }
+});
+
 test('dispatchPlan: an issue POSTed with an unreadable reply is not released, so a retry does not file it again', async () => {
   seedPlan();
   const orig = globalThis.fetch;

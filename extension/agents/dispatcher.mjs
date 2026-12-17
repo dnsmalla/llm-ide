@@ -207,6 +207,7 @@ async function dispatchBacklog(userId, { plan, tasks, space, projectId, apiKey, 
     if (!claimTaskForDispatch(userId, task.id, DISPATCH_SENTINEL)) {
       return { taskId: task.id, status: 'skipped', reason: 'already dispatched' };
     }
+    let posted = false;
     try {
       const params = new URLSearchParams();
       params.set('apiKey', apiKey);             // in body, not URL
@@ -224,6 +225,8 @@ async function dispatchBacklog(userId, { plan, tasks, space, projectId, apiKey, 
         releaseTaskDispatchClaim(userId, task.id, DISPATCH_SENTINEL);
         return { taskId: task.id, status: 'error', code: r.status, error: err };
       }
+      // The ticket exists from here on: a local failure below must keep the claim (a retry would file a duplicate).
+      posted = true;
       const issue = await r.json();
       const dispatched = {
         provider: 'backlog',
@@ -234,6 +237,10 @@ async function dispatchBacklog(userId, { plan, tasks, space, projectId, apiKey, 
       };
       return finishDispatch(userId, task, dispatched);
     } catch (err) {
+      if (posted) {
+        log.error('dispatch_posted_local_failure', { taskId: task.id, error: String(err?.message || err).slice(0, 200) });
+        return { taskId: task.id, status: 'error', error: 'Backlog issue was created but could not be recorded locally; not re-dispatched' };
+      }
       releaseTaskDispatchClaim(userId, task.id, DISPATCH_SENTINEL);
       return { taskId: task.id, status: 'error', error: String(err?.message || err).slice(0, 300) };
     }
@@ -269,6 +276,7 @@ async function dispatchLinear(userId, { plan, tasks, teamId, apiKey, projectId }
     if (!claimTaskForDispatch(userId, task.id, DISPATCH_SENTINEL)) {
       return { taskId: task.id, status: 'skipped', reason: 'already dispatched' };
     }
+    let posted = false;
     try {
       const input = {
         teamId,
@@ -290,6 +298,8 @@ async function dispatchLinear(userId, { plan, tasks, teamId, apiKey, projectId }
         releaseTaskDispatchClaim(userId, task.id, DISPATCH_SENTINEL);
         return { taskId: task.id, status: 'error', code: r.status, error: err };
       }
+      // The issue exists from here on: a local failure below must keep the claim (a retry would file a duplicate).
+      posted = true;
       const data = await r.json();
       if (data?.errors?.length) {
         releaseTaskDispatchClaim(userId, task.id, DISPATCH_SENTINEL);
@@ -312,6 +322,10 @@ async function dispatchLinear(userId, { plan, tasks, teamId, apiKey, projectId }
       };
       return finishDispatch(userId, task, dispatched);
     } catch (err) {
+      if (posted) {
+        log.error('dispatch_posted_local_failure', { taskId: task.id, error: String(err?.message || err).slice(0, 200) });
+        return { taskId: task.id, status: 'error', error: 'Linear issue was created but could not be recorded locally; not re-dispatched' };
+      }
       releaseTaskDispatchClaim(userId, task.id, DISPATCH_SENTINEL);
       return { taskId: task.id, status: 'error', error: String(err?.message || err).slice(0, 300) };
     }
