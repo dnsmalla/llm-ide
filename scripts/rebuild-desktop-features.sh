@@ -64,7 +64,13 @@ sleep 1
 
 rm -rf "$APP.bak"
 if [ -d "$APP" ]; then mv "$APP" "$APP.bak"; fi
-ditto "$NEW" "$APP"
+# A failed copy (a full disk) must not leave the user without an app: put the previous one back.
+if ! ditto "$NEW" "$APP"; then
+  rm -rf "$APP"
+  if [ -d "$APP.bak" ]; then mv "$APP.bak" "$APP"; fi
+  echo "=== copy failed $(date); the previous app was restored ===" >>"$LOG"
+  exit 1
+fi
 # The swapped-in app is feature-reduced; the normal build's stamp must not call it current, or the next plain
 # build would reuse it. (build-key.txt inside the bundle is the second guard.)
 rm -f "$ROOT/desktop/src-tauri/target/.app-build-key"
