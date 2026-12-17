@@ -187,7 +187,7 @@ test("intake gate failure maps to needs-decision summary", () => {
 
 test("factory loops are recognised by defaultKey and guard paths exclude .factory", () => {
   const s = FULL.config.stages;
-  const factory = { defaultKey: "factory" };
+  const factory = { defaultKey: "factory", scopeGlobs: [], config: { extraProtectedGlobs: [] } };
   const other = { defaultKey: null };
   assert.equal(f.isFactoryLoop(factory), true);
   assert.equal(f.isFactoryLoop(other), false);
@@ -433,7 +433,7 @@ test("Structure verify is filled from detection like Verify, never over a comman
 });
 
 test("Test gaps may write tests like Implement (CI and hook files still guarded); Doc review may not", () => {
-  const factory = { defaultKey: "factory" };
+  const factory = { defaultKey: "factory", scopeGlobs: [], config: { extraProtectedGlobs: [] } };
   const [gaps, docs] = ["Test gaps", "Doc review"].map((n) => f.FACTORY_TEMPLATE.config.stages.find((s) => s.name === n));
   const paths = ["tests/button.test.ts", "src/__tests__/a.test.ts", "test_api.py", ".github/workflows/ci.yml", "docs/a.md"];
   assert.deepEqual(f.guardedPaths(factory, gaps, paths), [".github/workflows/ci.yml"]);

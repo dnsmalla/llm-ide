@@ -16,7 +16,7 @@ function memFs(files) {
         const rest = p.slice(prefix.length);
         names.set(rest.split("/")[0], rest.includes("/") ? "dir" : "file");
       }
-      if (names.size === 0) throw new Error("not_found");
+      if (names.size === 0) throw Object.assign(new Error("not found"), { code: "not_found" });
       return { entries: [...names].map(([name, kind]) => ({ name, kind, path: `${prefix}${name}` })) };
     },
     async read(p) { return { status: "ok", text: files[p], hash: "h" }; },
