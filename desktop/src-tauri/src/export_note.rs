@@ -5,8 +5,13 @@
 //! A cancelled dialog is `Ok(None)`.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 const MAX_EXPORT_BYTES: usize = 32 * 1024 * 1024;
+/// A file name may be at most 255 bytes; this leaves room for the extension.
+const MAX_STEM_BYTES: usize = 200;
+// Makes each temp name unique within the process so two exports into one folder cannot collide.
+static TEMP_SEQ: AtomicU32 = AtomicU32::new(0);
 
 /// The filename shown in the save panel. It is a suggestion, never a path: separators, control
 /// characters and leading dots are removed so the dialog opens on a plain Markdown name.
@@ -20,7 +25,10 @@ pub fn export_file_name(raw: &str) -> String {
         out = "note.md".into();
     }
     let ext = if out.to_ascii_lowercase().ends_with(".md") { out.split_off(out.len() - 3) } else { ".md".to_string() };
-    let mut name: String = out.chars().take(120 - 3).collect();
+    let mut name = llmide_workspace_core::text::prefix_bytes(&out, MAX_STEM_BYTES).trim_end().to_string();
+    if name.is_empty() {
+        name = "note".into();
+    }
     name.push_str(&ext);
     name
 }
@@ -31,9 +39,10 @@ pub fn write_export(path: &Path, text: &str) -> Result<(), String> {
         return Err("The note is too large to export.".into());
     }
     // Temp file beside the target, then rename: a full disk never leaves the user's existing file truncated.
-    let mut name = path.file_name().ok_or("The note could not be saved: no file name.")?.to_os_string();
-    name.push(format!(".{}.tmp", std::process::id()));
-    let tmp = path.with_file_name(name);
+    path.file_name().ok_or("The note could not be saved: no file name.")?;
+    // The temp name is fixed-length: appending to the user's name could exceed the 255-byte limit.
+    let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_file_name(format!(".llmide-export-{}-{seq}.tmp", std::process::id()));
     let saved = std::fs::write(&tmp, text.as_bytes()).and_then(|()| std::fs::rename(&tmp, path));
     saved.map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
@@ -76,6 +85,26 @@ mod tests {
         std::fs::write(&f, "old").unwrap();
         write_export(&f, "new").unwrap();
         assert_eq!(std::fs::read_to_string(&f).unwrap(), "new");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_long_japanese_title_fits_the_name_limit() {
+        let name = export_file_name(&"会".repeat(200));
+        assert!(name.len() <= 255);
+        assert!(name.ends_with(".md"));
+        assert!(name.len() > ".md".len());
+    }
+
+    #[test]
+    fn a_name_near_the_limit_can_be_saved() {
+        let dir = std::env::temp_dir().join(format!("llmide-export-long-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join(format!("{}.md", "a".repeat(247)));
+        write_export(&f, "body").unwrap();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "body");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
