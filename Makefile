@@ -327,7 +327,9 @@ token-bench-fake:
 .PHONY: hooks
 hooks:
 	git config core.hooksPath .githooks
-	@echo "✓ git hooks enabled (.githooks). pre-push runs the gates for what changed (see .githooks/pre-push); bypass with --no-verify."
+	@# The gates can run 10+ minutes while SSH waits: without keepalives the push dies (exit 141) after a green gate.
+	@git config --get core.sshCommand >/dev/null || git config core.sshCommand "ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=60 -o TCPKeepAlive=yes"
+	@echo "✓ git hooks enabled (.githooks). pre-push runs the gates for what changed (see .githooks/pre-push); bypass with --no-verify. SSH keepalives are set for pushes from this clone."
 
 # --- docs --------------------------------------------------------------------
 
