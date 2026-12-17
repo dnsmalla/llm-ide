@@ -29,7 +29,12 @@ process.env.LLMIDE_DB_PATH = tmpDb;
 
 const db = await import('../kb/db.mjs');
 const users = await import('../server/users.mjs');
-const { listDispatchedTasks, listUsersWithDispatchedTasks, recordOutcome } = await import('../kb/outcomes.mjs');
+const {
+  listDispatchedTasks,
+  listUsersWithDispatchedTasks,
+  recordOutcome,
+  _resetPolledUsersCursorForTests,
+} = await import('../kb/outcomes.mjs');
 
 let U;
 
@@ -114,4 +119,38 @@ test('listDispatchedTasks lists still-open tasks before closed ones, so the cap 
   recordOutcome(U, { taskId: 't1', provider: 'github', ref: 'https://github.com/acme/repo/issues/t1', state: 'merged' });
   recordOutcome(U, { taskId: 't2', provider: 'github', ref: 'https://github.com/acme/repo/issues/t2', state: 'open' });
   assert.deepEqual(listDispatchedTasks(U).map((r) => r.id), ['t2', 't1']);
+});
+
+test('listUsersWithDispatchedTasks: with more users than one page, successive calls reach every user', () => {
+  seedPlan();
+  db.mergeTaskMeta(U, 't2', { dispatched: { provider: 'github', url: 'https://github.com/acme/repo/issues/1', number: 1 } });
+  const dispatchedUsers = [U];
+  // Plan and task ids are global primary keys, so each extra user gets its own.
+  for (let i = 0; i < 4; i += 1) {
+    const other = users.registerUser(db.getDb(), {
+      email: `page-${i}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`,
+      password: 'CorrectHorseBattery',
+      displayName: `page${i}`,
+    }).id;
+    db.savePlan(other, { id: `plan-p${i}`, title: 'Other plan', tasks: [{ id: `p${i}-t1`, title: 'Task', owner: 'Carol' }] });
+    db.mergeTaskMeta(other, `p${i}-t1`, { dispatched: { provider: 'github', url: `https://github.com/acme/repo/issues/${10 + i}`, number: 10 + i } });
+    dispatchedUsers.push(other);
+  }
+
+  _resetPolledUsersCursorForTests();
+  const all = listUsersWithDispatchedTasks();
+  for (const id of dispatchedUsers) assert.ok(all.includes(id), 'unlimited call lists every dispatched user');
+
+  _resetPolledUsersCursorForTests();
+  const first = listUsersWithDispatchedTasks({ limit: 2 });
+  const second = listUsersWithDispatchedTasks({ limit: 2 });
+  const third = listUsersWithDispatchedTasks({ limit: 2 });
+  const seen = [...first, ...second, ...third];
+  assert.equal(new Set(seen).size, seen.length, 'no user repeats across the first three pages');
+  assert.deepEqual([...seen].sort(), [...all].sort(), 'the first three pages cover every user');
+
+  const fourth = listUsersWithDispatchedTasks({ limit: 2 });
+  assert.deepEqual(fourth, first, 'the fourth call starts over from the first page');
+
+  _resetPolledUsersCursorForTests();
 });

@@ -104,10 +104,15 @@ function autoSyncTaskStatus(db, userId, taskId, outcomeState) {
 // Return all distinct user IDs that have at least one dispatched task.
 // Used by the server-side background outcome poller to know which
 // users to poll without requiring each user to be online.
-// Cap at 500 users — prevents a full table-scan from blocking the
-// event loop when the DB grows large. The outcome poller will cycle
-// through all users over successive runs.
+// Page size of 500 users — keeps one scan bounded when the DB grows large.
+// The poller pages through users in id order over successive runs.
 const MAX_POLLED_USERS = 500;
+
+// Where the last page ended. Kept in memory: after a restart the cycle simply starts over.
+let polledUsersCursor = '';
+
+/** For tests: start the user cycle from the beginning. */
+export function _resetPolledUsersCursorForTests() { polledUsersCursor = ''; }
 
 // The dispatcher claims a task by writing this sentinel into
 // `meta.dispatched.url` before the real network call, then overwrites it
@@ -119,14 +124,24 @@ const MAX_POLLED_USERS = 500;
 // it has a real ticket URL) and record a spurious "unknown" outcome.
 const DISPATCH_SENTINEL = '__dispatching__';
 
-export function listUsersWithDispatchedTasks() {
+export function listUsersWithDispatchedTasks({ limit = MAX_POLLED_USERS } = {}) {
   const db = getDb();
-  return lazyPrepare(db, `
+  const page = (after) => lazyPrepare(db, `
     SELECT DISTINCT user_id FROM plan_tasks
     WHERE json_extract(meta, '$.dispatched.url') IS NOT NULL
       AND json_extract(meta, '$.dispatched.url') != ?
+      AND user_id > ?
+    ORDER BY user_id
     LIMIT ?
-  `).all(DISPATCH_SENTINEL, MAX_POLLED_USERS).map((r) => r.user_id);
+  `).all(DISPATCH_SENTINEL, after, limit).map((r) => r.user_id);
+  let ids = page(polledUsersCursor);
+  // Past the last user: start again, so every user is reached over successive runs.
+  if (ids.length === 0 && polledUsersCursor !== '') {
+    polledUsersCursor = '';
+    ids = page('');
+  }
+  polledUsersCursor = ids.length === limit ? ids[ids.length - 1] : '';
+  return ids;
 }
 
 const TERMINAL_STATES = new Set(['closed', 'merged', 'cancelled', 'reverted']);
