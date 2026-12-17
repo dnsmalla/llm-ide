@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { MockLanguageModelV3, simulateReadableStream } from 'ai/test';
@@ -101,6 +102,28 @@ test('readOnly mounts no Edit or Write; planOnly mounts no tools at all', async 
   const out = await step(s, plan, { planOnly: true });
   assert.equal(toolNamesOf(plan).length, 0);
   assert.equal(out.reply, 'planned');
+});
+
+test('an Implement step in a run worktree can delete and move files; no other step is offered it', async () => {
+  const s = setup();
+  const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd });
+  fs.writeFileSync(path.join(s.root, 'a.txt'), 'a\n');
+  fs.writeFileSync(path.join(s.root, 'b.txt'), 'b\n');
+  git(s.root, 'init', '-q'); git(s.root, 'add', '.'); git(s.root, 'commit', '-qm', 'i');
+  const root = path.join(s.root, 'system/loop-worktrees/r1');
+  git(s.root, 'worktree', 'add', '-q', '--detach', root);
+  const DEL = 'mcp__llmide__delete-file';
+  const m = script(toolStep('d1', DEL, { file_path: 'a.txt' }), toolStep('m1', 'mcp__llmide__move-file', { from: 'b.txt', to: 'x/b.txt' }), toolStep('d2', DEL, { file_path: '.factory/PLAN.md' }), textStep('done'));
+  const readSkill = (id) => ({ id, name: id, content: 'x', truncated: false });
+  const run = (model, extra) => runProviderLoopAgent({ message: 'm', root, userId: s.userId, model: MODEL, provider: s.provider, skills: ['skills/test-driven-development'], denyWrite: '.factory', ...extra }, { db: s.db, fetchImpl: s.fetchImpl, modelFor: () => model, readSkill });
+  const out = await run(m, {});
+  assert.deepEqual(out.changedPaths, ['a.txt', 'b.txt', 'x/b.txt']);
+  assert.deepEqual(out.createdPaths, ['x/b.txt']);
+  assert.deepEqual(out.denied.map((d) => d.toolName), [DEL]);
+  assert.equal(fs.existsSync(path.join(root, 'a.txt')), false);
+  const other = script(textStep('no'));
+  await run(other, { skills: ['skills/factory-review'] });
+  assert.ok(toolNamesOf(m).includes(DEL) && !toolNamesOf(other).includes(DEL));
 });
 
 test('Grep never returns the content of a secret file', async () => {

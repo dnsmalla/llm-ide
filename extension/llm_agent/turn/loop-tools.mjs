@@ -9,6 +9,7 @@ import path from 'node:path';
 import { handleFindCode, STALE_HINT } from '../tools/handlers/find-code.mjs';
 import { resolveRepoScope } from '../../kb/db.mjs';
 import { isLearnedKnowledgePath, resolveWriteLanding, writePathGate } from '../tools/gates.mjs';
+import { FILE_OP_TOOLS, LOOP_DELETE_TOOL, LOOP_MOVE_TOOL, fileOpRefusal } from './loop-file-ops.mjs';
 import { patternEscapes, patternTargetsSecret } from '../sdk/read-confine.mjs';
 
 export const LOOP_AGENT_TOOLS = Object.freeze(['Read', 'Glob', 'Grep', 'Edit', 'Write']);
@@ -64,7 +65,7 @@ function insideWriteScope(filePath, root, scope) {
  * and canUseTool apply. `writeScope` (e.g. ".factory"): Edit/Write only under
  * `<roots[0]>/<writeScope>/`; reads are unchanged.
  */
-export function loopToolRefusal(toolName, input, roots, { readOnly = false, writeScope = null, denyWrite = null, allowStructuredOutput = false, allowChecks = false } = {}) {
+export function loopToolRefusal(toolName, input, roots, { readOnly = false, writeScope = null, denyWrite = null, allowStructuredOutput = false, allowChecks = false, allowFileOps = false } = {}) {
   const allowed = (Array.isArray(roots) ? roots : [roots]).filter(Boolean);
   const where = allowed.join(', ');
   // The SDK's schema-bound final answer tool. It runs no command and touches no file; the route only adds it when
@@ -72,6 +73,11 @@ export function loopToolRefusal(toolName, input, roots, { readOnly = false, writ
   if (allowStructuredOutput && toolName === 'StructuredOutput') return null;
   // Runs only what the loop already approved, through the app; no input is passed on.
   if (toolName === LOOP_RUN_CHECKS_TOOL) return allowChecks ? null : `${toolName} is not available in this step.`;
+  if (FILE_OP_TOOLS.has(toolName)) {
+    if (!allowFileOps) return `${toolName} is not available in this step.`;
+    // Only the run's own worktree, never an extra root.
+    return fileOpRefusal(toolName, input, allowed[0], (p) => loopToolRefusal('Write', { file_path: p }, [allowed[0]], { readOnly, writeScope, denyWrite }));
+  }
   if (!LOOP_AGENT_TOOL_SET.has(toolName)) {
     return `${toolName} is not available in a Loop run (file tools only: ${LOOP_AGENT_TOOLS.join(', ')}, plus ${LOOP_FIND_CODE_TOOL}).`;
   }
@@ -189,7 +195,7 @@ export function checkResultText(result, runsLeft) {
   const head = `Checks ${result.ok ? 'PASSED' : 'FAILED'}${result.exitCode === null ? '' : ` (exit ${result.exitCode})`}. ${runsLeft} check run(s) left in this step.`;
   return `${head}\n\n${result.output || '(no output)'}`;
 }
-export function headlessSystemAppend(root, extraRoots, languageLine, skillsText, checks = false) {
+export function headlessSystemAppend(root, extraRoots, languageLine, skillsText, checks = false, fileOps = false) {
   const extra = extraRoots.length
     ? `- You may also read and edit the project's notes directory${extraRoots.length > 1 ? 'ies' : ''} `
       + `${extraRoots.join(', ')} (plans, docs and the refactor plan live there) — use absolute paths for it.`
@@ -207,6 +213,10 @@ export function headlessSystemAppend(root, extraRoots, languageLine, skillsText,
       : '- You have file tools only: Read, Glob, Grep, Edit, Write, plus mcp__llmide__find-code. There is no '
         + 'shell, no network and no way to run builds or tests — the Loop runs its own stages afterwards to '
         + 'verify your change. Do not claim you ran or verified anything.',
+    fileOps
+      ? `- To remove a file use ${LOOP_DELETE_TOOL}; to move or rename one use ${LOOP_MOVE_TOOL} (never a copy with Write: it `
+        + 'loses the executable bit and leaves the old file). One file per call. Do it when the task asks for it, and never to make a check pass.'
+      : '',
     '- To locate code, your FIRST search is mcp__llmide__find-code (definitions, callers and importers with '
       + 'file:line in one call); then Read only the lines it points at. Use Grep/Glob when it finds nothing, '
       + 'or for a literal string, comment or config value. Every tool result is re-read on each later step: '
