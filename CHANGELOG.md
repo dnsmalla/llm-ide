@@ -5,6 +5,7 @@ All notable changes to LLM-IDE are tracked here. Format loosely follows
 
 ## [Unreleased]
 
+- **Factory runs can delete and move files:** the Implement step may remove, move or rename one file at a time, only in its run's own worktree and only files git can restore. Secrets, CI and hook files and the Loop's own files are refused, and every change is in the diff for the tests and the Review. A fix round that changes nothing while the tests still fail now ends the run and shows the agent's reason.
 - **Review findings update the plan:** when a Factory review asks for changes, its findings become open tasks in the run's plan and the next round does only those tasks instead of going through the whole plan again. They are taken out before the next review, so fixed ones never stay in the plan; the last review is kept when the run stops.
 - **Required skills are checked when the app opens:** if your Central Skills folder is too old to hold a skill that Loop, Factory or a meeting needs, the copy shipped with the app is used. If a skill is still missing, the app updates Central Skills, and shows a popup with the reason when that fails. A Loop or Factory run whose blocking step needs a missing skill no longer starts: it names the step and the skill. A step that still meets a missing skill says so instead of "the report was not written".
 - **Central Skills updates past your own edits:** unsaved edits in its folder no longer block the update; they are set aside in a git stash and the result says how to bring them back.
