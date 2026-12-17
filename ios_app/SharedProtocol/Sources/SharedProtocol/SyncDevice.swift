@@ -90,6 +90,8 @@ public final class SyncDevice {
     private let desktopKey: P256.Signing.PublicKey
     private var enrollKeys: SyncEnrollKeys?
     private var claimBytes: Data?
+    /// The last request whose upload failed after it was written, so a retry can reuse its id and path.
+    private var failedSend: (text: String, projectId: String?, requestId: String, issuedAt: Int)?
 
     private var base: String { "\(state.pair.sid)/d/\(state.pair.dir)" }
     private var slotDir: String { "\(state.pair.sid)/e/\(state.pair.slot)" }
@@ -247,17 +249,30 @@ public final class SyncDevice {
         guard !text.isEmpty else { throw SyncCryptoError("empty") }
         guard text.utf16.count <= Self.maxText else { throw SyncCryptoError("too_long") }
         if let projectId { guard SyncProjectChoice.isValidId(projectId) else { throw SyncCryptoError("bad_project") } }
-        let requestId = SyncB64.newId22()
+        // A retry after a lost answer reuses the id for two minutes, so the desktop sees one request, not two (the web client does the same).
+        var requestId = SyncB64.newId22()
+        var issuedAt = nowMs
+        if let f = failedSend, f.text == text, f.projectId == projectId, (0...120_000).contains(nowMs - f.issuedAt) {
+            requestId = f.requestId
+            issuedAt = f.issuedAt
+        }
         let enc = JSONEncoder()
         enc.outputFormatting = .sortedKeys
         let plain = try enc.encode(SyncRequestPlain(requestId: requestId, text: text, projectId: projectId))
         let seq = state.requestSeq + 1
         let header = SyncHeader(purpose: "request", userId: userId, desktopId: state.pair.sid, from: state.deviceId, to: state.pair.sid,
-                                epoch: state.epoch, session: "", seq: seq, issuedAt: nowMs, tier: "")
+                                epoch: state.epoch, session: "", seq: seq, issuedAt: issuedAt, tier: "")
         let bytes = try SyncCrypto.seal(header: header, key: wk.request, plaintext: plain, signer: keys.sign).data()
         guard bytes.count <= Self.maxRequestBytes else { throw SyncCryptoError("too_long") }
-        let ms = String(nowMs)
-        try await store.put("\(base)/in/\(String(repeating: "0", count: max(0, 13 - ms.count)) + ms)-\(requestId).bin", bytes, createFolders: 1)
+        let ms = String(issuedAt)
+        do {
+            try await store.put("\(base)/in/\(String(repeating: "0", count: max(0, 13 - ms.count)) + ms)-\(requestId).bin", bytes, createFolders: 1)
+        } catch {
+            // Keeps the first issuedAt on a repeated failure, so the two-minute window is not extended by retries.
+            failedSend = (text, projectId, requestId, issuedAt)
+            throw error
+        }
+        failedSend = nil
         state.requestSeq = seq
         return requestId
     }
@@ -299,6 +314,11 @@ public enum SyncRetry {
     /// No network, a MEGA server error, busy (EAGAIN after the client's own retries) or over quota for now.
     public static func isTransient(_ e: Error) -> Bool {
         if let u = e as? URLError { return u.code != .cancelled }
+        switch e as? BoxClient.Failure {
+        case .rateLimited?: return true
+        case .http(let code)?: return (500...599).contains(code)
+        default: break
+        }
         switch e as? MegaClient.Failure {
         case .rateLimited?, .quota?: return true
         case .http(let code)?: return code == 429 || (500...599).contains(code)

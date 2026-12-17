@@ -51,6 +51,28 @@ struct SyncDeviceTests {
         #expect(try await device.readReply(store, requestId: id, nowMs: 1) == .answered(text: "Two PRs merged.", finishedAt: 5))
     }
 
+    @Test("a retry after a lost answer reuses the id and path for two minutes; other text and a later send get a new id")
+    func retryReusesRequestId() async throws {
+        let (device, desk, inner, c) = try await Self.enrolled()
+        let store = CountingStore(inner)
+        let t = 1_762_300_000_123
+        store.loseNextAnswer = true
+        await #expect(throws: URLError.self) { _ = try await device.sendRequest(store, text: "Run it", nowMs: t) }
+        let id = try await device.sendRequest(store, text: "Run it", nowMs: t + 5_000)
+        #expect(store.puts.count == 2 && store.puts[0] == store.puts[1], "the retry overwrites the same file")
+        #expect(try desk.readRequests(inner, c).map(\.name) == ["\(t)-\(id).bin"], "the desktop sees one request")
+        #expect(try await device.sendRequest(store, text: "Run it", nowMs: t + 6_000) != id, "a sent request is never reused")
+
+        store.loseNextAnswer = true
+        await #expect(throws: URLError.self) { _ = try await device.sendRequest(store, text: "A", nowMs: t + 10_000) }
+        _ = try await device.sendRequest(store, text: "B", nowMs: t + 11_000)
+        #expect(Set(store.puts.suffix(2)).count == 2)
+        store.loseNextAnswer = true
+        await #expect(throws: URLError.self) { _ = try await device.sendRequest(store, text: "C", nowMs: t + 20_000) }
+        _ = try await device.sendRequest(store, text: "C", nowMs: t + 20_000 + 120_001)
+        #expect(Set(store.puts.suffix(2)).count == 2, "past two minutes it is a new request")
+    }
+
     @Test("project request: v2 has exactly class/projectId/requestId/text/v; no project stays v1")
     func projectRequest() async throws {
         let (device, desk, store, c) = try await Self.enrolled()
@@ -221,10 +243,13 @@ struct SyncDeviceTests {
 final class CountingStore: SyncRemoteStore {
     let inner: SyncDictionaryStore
     var puts: [String] = []
+    /// The next put is stored, then reported as failed: the upload arrived and its answer was lost.
+    var loseNextAnswer = false
     init(_ inner: SyncDictionaryStore) { self.inner = inner }
     func get(_ path: String) async throws -> Data? { try await inner.get(path) }
     func put(_ path: String, _ bytes: Data, createFolders: Int) async throws {
         puts.append(path)
         try await inner.put(path, bytes, createFolders: createFolders)
+        if loseNextAnswer { loseNextAnswer = false; throw URLError(.networkConnectionLost) }
     }
 }
