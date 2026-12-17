@@ -610,7 +610,8 @@ export const LINT_PROTECTED_GLOBS = Object.freeze([
   '**/*Tests.swift', '**/*Test.swift', '**/*.test.mjs', '**/*.test.ts', '**/*.test.js', '**/*.test.tsx',
   '**/*_test.go', '**/test_*.py', '**/*_test.py', '**/*.spec.ts', '**/*.spec.js',
   'Makefile', '**/Makefile', '**/Package.swift', '**/package.json', 'pytest.ini', '**/pytest.ini',
-  '**/pyproject.toml', '**/setup.cfg', '.githooks/**', '**/.githooks/**', '**/jest.config.js', '**/vitest.config.ts',
+  '**/pyproject.toml', '**/setup.cfg', '.githooks/**', '**/.githooks/**',
+  '**/jest.config.*', '**/vitest.config.*', '**/playwright.config.*', '**/conftest.py',
   '.github/workflows/**', '**/.github/workflows/**', '.gitlab-ci.yml', '**/.gitlab-ci.yml',
   '.husky/**', '**/.husky/**', '.circleci/**', '**/.circleci/**', 'lefthook.yml', '**/lefthook.yml',
   '.pre-commit-config.yaml', '**/.pre-commit-config.yaml',
@@ -657,7 +658,8 @@ export function isLintProtectedPath(path) {
  * is blocked, so the fixer's commit can never carry it.
  */
 export function lintFixerBlocked(path) {
-  const nonTest = LINT_PROTECTED_GLOBS.filter((glob) => !LINT_TEST_GLOBS.includes(glob));
+  // conftest.py in a test folder is test code; one elsewhere is in no test family, so it stays blocked (as in protected.ts).
+  const nonTest = LINT_PROTECTED_GLOBS.filter((glob) => !LINT_TEST_GLOBS.includes(glob) && glob !== '**/conftest.py');
   if (!isLintProtectedPath(path)) return false;
   return !(lintMatches(LINT_TEST_GLOBS, path) && !lintMatches(nonTest, path));
 }

@@ -45,10 +45,10 @@ test('parseLintCommitBody accepts only a lint-fix subject and named, unprotected
 });
 
 test('the server refuses non-test protected paths whatever the caller sends; a test file is the fixer\'s to write', () => {
-  for (const p of ['pytest.ini', 'pkg/pytest.ini', 'Makefile', 'package.json', 'pyproject.toml', '.github/workflows/ci.yml', '.githooks/pre-commit', 'system/loop.json', 'system/loop/x.json', 'system/faults/a.json', '.factory/REVIEW.md']) {
+  for (const p of ['conftest.py', 'jest.config.ts', 'playwright.config.ts', 'pytest.ini', 'pkg/pytest.ini', 'Makefile', 'package.json', 'pyproject.toml', '.github/workflows/ci.yml', '.githooks/pre-commit', 'system/loop.json', 'system/loop/x.json', 'system/faults/a.json', '.factory/REVIEW.md']) {
     assert.equal(lintFixerBlocked(p), true, p);
   }
-  for (const p of ['tests/test_app.py', 'src/app.test.mjs', 'pkg/test_util.py', 'lib/parser_test.go', 'src/app.spec.ts']) {
+  for (const p of ['tests/conftest.py', 'tests/test_app.py', 'src/app.test.mjs', 'pkg/test_util.py', 'lib/parser_test.go', 'src/app.spec.ts']) {
     assert.equal(isLintProtectedPath(p), true, `${p} is still a protected file`);
     assert.equal(lintFixerBlocked(p), false, `${p} is a test the fixer may write`);
   }
@@ -65,7 +65,7 @@ test('the core and the page protect the same globs (protected.ts DEFAULT_PROTECT
     assert.ok(m, `${name} found in protected.ts`);
     return [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
   };
-  const page = new Set([...block('CI_HOOK_PROTECTED_GLOBS'), ...block('TEST_NAME_GLOBS'), ...block('TEST_FILE_GLOBS'), ...block('DEFAULT_PROTECTED_GLOBS')]);
+  const page = new Set([...block('CI_HOOK_PROTECTED_GLOBS'), ...block('TEST_NAME_GLOBS'), ...block('TEST_FILE_GLOBS'), ...block('LOOP_DATA_GLOBS'), ...block('DEFAULT_PROTECTED_GLOBS')]);
   const core = new Set(LINT_PROTECTED_GLOBS);
   const missing = [...page].filter((g) => !core.has(g));
   assert.deepEqual(missing, [], 'every page glob is also a core glob');
