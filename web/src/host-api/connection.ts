@@ -278,7 +278,8 @@ export class HostConnection implements HostLink {
       this.#caps = this.#known(hello.capabilities);
       const fingerprint = typeof hello.certificateFingerprint === "string" && hello.certificateFingerprint ? hello.certificateFingerprint : null;
       // The scanned code names the host's certificate: a host without it, or with another one, must not get the PIN.
-      if (this.#expected && fingerprint !== this.#expected) return this.#fail(new HostApiError("denied", SCANNED_MISMATCH));
+      // A hub is exempt: its listener sits behind a TLS front the browser already checked, so its hello carries no certificate.
+      if (this.#expected && hello.hostKind !== "hub" && fingerprint !== this.#expected) return this.#fail(new HostApiError("denied", SCANNED_MISMATCH));
       this.#o.tokens.observe?.({ fingerprint, hostName: hello.hostName });
       if (!hello.requiresAuth) return this.#ready();
       let token = this.#o.tokens.get();

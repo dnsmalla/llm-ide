@@ -89,6 +89,12 @@ test("a host that reports no certificate is refused when a code was scanned", as
   assert.equal(h.sent.filter((f) => JSON.stringify(f).includes("123456")).length, 0, "no frame carries the PIN");
 });
 
+test("a hub pairs from a scanned code although its hello carries no certificate", async () => {
+  const h = harness({ script: { "host.hello": () => ({ result: { ...RESULTS["host.hello"], hostKind: "hub" } }) } });
+  assert.equal(await h.conn.connect("123456", CERT_A), "ready");
+  assert.equal(h.sent.filter((f) => JSON.stringify(f).includes("123456")).length, 1, "the PIN travels in exactly one frame");
+});
+
 test("a host with the scanned certificate pairs as before", async () => {
   const h = harness({ script: helloWith(CERT_A) });
   assert.equal(await h.conn.connect("123456", CERT_A), "ready");
