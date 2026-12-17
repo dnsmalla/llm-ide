@@ -979,6 +979,8 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
       const here = liveRuns().filter((r) => r.projectRoot === root && isLoopRun(r));
       if (here.some((r) => loopIdOfRun(r) === target.id)) { setNotice(`“${target.name}” already has a run in progress or queued.`); return; }
       m.installRunManagerHost();
+      // A Review panel of this same loop belongs to the worktree the new run reuses: its Discard must not reach the new run.
+      setShipRun((cur) => (cur && cur.entry.loopId === target.id ? null : cur));
       startRun(root, loopRunItem(target, { ...(command ? { command } : {}) }), "full");
       if (here.some((r) => r.state !== "queued")) setNotice(`Queued “${target.name}”.`);
     }, (e: unknown) => setNotice(e instanceof Error ? e.message : "The loop could not be started."));
