@@ -112,6 +112,7 @@ public class LlmIdeChatStore: ObservableObject {
         // The host's own session store is the transcript: the phone sends only the new text (and files).
         let id = mintStreamingTurn(messages: &llmIdeMessages, commandIds: &llmIdeCommandIds, userText: text)
         isStreaming = true
+        unconfirmed = nil // the next transcript ends with this line, not the earlier one
         currentCommandId = id
         turnProjectId = projectId
         startStreamTimeout(for: id)
@@ -167,11 +168,29 @@ public class LlmIdeChatStore: ObservableObject {
                     .chatSnapshot, HostApiChatSnapshotRequest(limit: 50, projectId: projectId, surface: self.wireSurface),
                     as: HostApiChatSnapshotResult.self)
                 guard ticket == self.historyTicket else { return } // a newer project's load won
-                if let result { self.applySnapshot(result) }
+                if let result {
+                    self.applySnapshot(result)
+                    self.checkUnconfirmed(result, projectId: projectId)
+                }
             } catch {
                 guard ticket == self.historyTicket else { return }
                 self.noteProjectRefusal(error)
             }
+        }
+    }
+
+    /// The user's line of a turn the host did not know on resume. The host also forgets a turn it did run (a restart, a
+    /// long gap), so only a transcript without that line says the message was lost. Kept here and not in one load: a
+    /// resync right after the reconnect replaces that load with its own.
+    private var unconfirmed: (line: String, projectId: String?)?
+
+    private func checkUnconfirmed(_ reply: HostApiChatSnapshotResult, projectId: String?) {
+        guard let sent = unconfirmed else { return }
+        unconfirmed = nil
+        guard sent.projectId == projectId else { return } // another project's transcript says nothing about it
+        let last = reply.messages.last(where: { $0.role == "user" })?.content
+        if last?.trimmingCharacters(in: .whitespacesAndNewlines) != sent.line.trimmingCharacters(in: .whitespacesAndNewlines) {
+            context?.errorMessage = Self.lostMessageNotice
         }
     }
 
@@ -425,6 +444,8 @@ public class LlmIdeChatStore: ObservableObject {
     }
 
     /// The end of a turn (`chat.done`), keyed by the finished request.
+    static let lostMessageNotice = "Your last message may not have reached the desktop. Check the chat, then send it again."
+
     private func finishTurn(_ id: String) {
         streamTimeoutTask?.cancel()
         isStreaming = false
@@ -472,6 +493,7 @@ public class LlmIdeChatStore: ObservableObject {
         llmIdeCommandIds.removeAll()
         cancelledCommandIds.removeAll()
         currentCommandId = nil
+        unconfirmed = nil
         pendingApproval = nil
         pendingToolApproval = nil
         llmIdeMessages.removeAll()
@@ -541,7 +563,11 @@ public class LlmIdeChatStore: ObservableObject {
         case "error":
             handleChatError(commandId: id)
             if let message = result.message, message != "Cancelled" { context?.errorMessage = message }
-        default: // "unknown" and anything newer: the snapshot is the truth
+        case "unknown":
+            // If the host never got the turn, the snapshot drops the user's line: say so instead of losing it silently.
+            if let line = llmIdeMessages.last(where: { $0.role == .user })?.text { unconfirmed = (line, turnProjectId) }
+            finishTurn(id)
+        default: // newer states: the snapshot is the truth
             finishTurn(id)
         }
     }

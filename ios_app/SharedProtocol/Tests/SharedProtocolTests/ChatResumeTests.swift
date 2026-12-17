@@ -105,6 +105,45 @@ struct ChatResumeTests {
         await settle()
         #expect(!store.isStreaming)
         #expect(store.llmIdeMessages.last?.text == "From history")
+        #expect(ctx.errorMessage == nil, "the transcript has the user's line, so nothing was lost")
+    }
+
+    @Test("resume unknown says so when the transcript lacks the user's line")
+    func resumeUnknownLostMessage() async {
+        ctx.scripted.reply = { cmd, _ in
+            switch cmd {
+            case .chatSend: return enc(HostApiChatSendResult(accepted: true))
+            case .chatResume: return enc(HostApiChatResumeResult(state: "unknown"))
+            case .chatSnapshot: return enc(HostApiChatSnapshotResult(messages: [.init(content: "older", role: "user"), .init(content: "older reply", role: "assistant")]))
+            default: return Data("{}".utf8)
+            }
+        }
+        let (store, _) = await detached()
+        store.connectionReady()
+        await settle()
+        #expect(ctx.errorMessage == LlmIdeChatStore.lostMessageNotice)
+    }
+
+    @Test("a resync that replaces the first load still reports the lost message")
+    func resumeUnknownThenResync() async {
+        var store: LlmIdeChatStore?
+        var loads = 0
+        ctx.scripted.reply = { cmd, _ in
+            switch cmd {
+            case .chatSend: return enc(HostApiChatSendResult(accepted: true))
+            case .chatResume: return enc(HostApiChatResumeResult(state: "unknown"))
+            case .chatSnapshot:
+                loads += 1
+                if loads == 1 { store?.loadSharedHistory() }
+                return enc(HostApiChatSnapshotResult(messages: [.init(content: "older", role: "user")]))
+            default: return Data("{}".utf8)
+            }
+        }
+        store = await detached().0
+        store?.connectionReady()
+        await settle()
+        #expect(loads == 2)
+        #expect(ctx.errorMessage == LlmIdeChatStore.lostMessageNotice)
     }
 
     @Test("an old host's unknown_command falls back to the snapshot")
