@@ -134,6 +134,7 @@ backup that predates paired backups, restore `data.db` alone (agent history
 from the newer install remains), or restore a separate `agent.db` snapshot.
 
 ## Where the data lives and rolling back
+
 The server's per-install data (shared by every user and project on the machine)
 lives in one directory. Set it with `LLMIDE_DATA_DIR`:
 

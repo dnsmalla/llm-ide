@@ -6,7 +6,6 @@ date: 2026-05-19
 
 # 0012. Split the Code Assistant into global and internal agents
 
-
 > **Superseded:** the text-fence loop this ADR describes (`runtime/loop.mjs`, `fence.mjs`) and `POST /code-assist` were removed; chat runs on the Agent SDK engine or the provider adapter (see `schema/agent-v2/SCHEMA.md`).
 
 ## Context
