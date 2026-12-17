@@ -117,3 +117,8 @@ extension HostApiFrame {
         }
     }
 }
+
+/// Screens show `localizedDescription`: without this a refusal reads as a system error instead of the host's sentence.
+extension HostApiRejection: LocalizedError {
+    public var errorDescription: String? { message }
+}
