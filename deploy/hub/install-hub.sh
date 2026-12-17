@@ -84,8 +84,10 @@ case "$DOMAIN" in
   localhost|*.local|*.internal|*.lan|*.home|*.test|*.invalid|*.onion|*.alt)
     die "the domain must be a public DNS name, not a local-only name" ;;
 esac
+# Only digits and dots is an IPv4 address; a name such as node1.5g.example.com is not.
 case "$DOMAIN" in
-  *[0-9].[0-9]*) die "enter a DNS name, not an IP address" ;;
+  *[!0-9.]*) ;;
+  *) die "enter a DNS name, not an IP address" ;;
 esac
 
 # pick_bundle <dir>: print the highest-version plain bundle in <dir>, or nothing.

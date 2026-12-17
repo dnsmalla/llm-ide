@@ -80,6 +80,23 @@ test("the domain must be a public DNS name, and a bundle is required", { skip },
   assert.match(missing.stderr, /does not exist|no hub bundle/);
 });
 
+test("a DNS name with digit labels is accepted, an IPv4 address is not", { skip }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "llmide-dns-"));
+  try {
+    const bundle = join(dir, "llmide-core-1.2.3-linux-x64.tar.gz");
+    writeFileSync(bundle, "not a real bundle");
+    const ok = run(["--domain", "node1.5g.example.com", "--bundle", bundle, "--dry-run"]);
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.match(ok.stdout, /https:\/\/node1\.5g\.example\.com/);
+    assert.doesNotMatch(ok.stderr, /not an IP address/);
+    const ip = run(["--domain", "203.0.113.7", "--bundle", bundle, "--dry-run"]);
+    assert.notEqual(ip.status, 0);
+    assert.match(ip.stderr, /enter a DNS name, not an IP address/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("the helper accepts the model key and preserves it across a redeploy", { skip }, () => {
   const helper = readRes("llmide-deploy");
   assert.match(helper, /ANTHROPIC_API_KEY/);
