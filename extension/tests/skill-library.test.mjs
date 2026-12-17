@@ -42,7 +42,7 @@ fs.mkdirSync(path.join(repo, 'skills', 'broken'), { recursive: true });
 writeSkill('agent-tools', 'search-kb', 'search-kb', 'should be ignored');
 
 process.env.SKILLS_REPO = repo;
-const { listSkillLibrary, readSkillInstructions, _resetSkillLibraryCache } =
+const { listSkillLibrary, readSkillInstructions, readLoopSkillInstructions, _resetSkillLibraryCache } =
   await import('../llm_agent/skills/skill-library.mjs');
 const { resolveCentralSkillsRepo } = await import('../core/skills-repo.mjs');
 const { writeRegistry, addSource, seedBuiltinOnce, BUILTIN_ID } =
@@ -128,6 +128,33 @@ test('readSkillInstructions refuses an unknown id and never reads an arbitrary p
   assert.equal(readSkillInstructions('/etc/passwd'), null);
   assert.equal(readSkillInstructions(''), null);
   assert.equal(readSkillInstructions(null), null);
+});
+
+test('a Loop step gets LOOP.md when the skill has one, without frontmatter; chat keeps SKILL.md', () => {
+  _resetSkillLibraryCache();
+  const id = 'skills/code-review';
+  const own = readLoopSkillInstructions(id);
+  assert.match(own.content, /^# code-review/, 'no LOOP.md: its SKILL.md, frontmatter left out');
+  const loop = path.join(repo, id, 'LOOP.md');
+  fs.writeFileSync(loop, '# Short\n');
+  assert.equal(readLoopSkillInstructions(id).content, '# Short\n');
+  assert.match(readSkillInstructions(id).content, /^---\nname: code-review/);
+  const outside = path.join(os.tmpdir(), `loop-outside-${process.pid}.md`);
+  fs.writeFileSync(outside, 'SECRET\n');
+  fs.rmSync(loop);
+  fs.symlinkSync(outside, loop);
+  assert.match(readLoopSkillInstructions(id).content, /^# code-review/, 'a link is never followed');
+  fs.rmSync(loop); fs.rmSync(outside);
+  fs.writeFileSync(loop, 'x'.repeat(30));
+  const cut = readLoopSkillInstructions(id, undefined, { maxChars: 10 });
+  assert.equal(cut.content.length, 10);
+  assert.equal(cut.truncated, true, 'a cut Loop version is reported, never swapped for the chat one');
+  fs.writeFileSync(loop, '---\nname: x \n--- \n# Body\n---\n## Later\n');
+  assert.equal(readLoopSkillInstructions(id).content, '# Body\n---\n## Later\n', 'a closing line with a trailing space');
+  fs.writeFileSync(loop, ' \n');
+  assert.match(readLoopSkillInstructions(id).content, /^# code-review/, 'an empty one is ignored');
+  fs.rmSync(loop);
+  assert.equal(readLoopSkillInstructions('skills/nope'), null);
 });
 
 // Multi-source: a registered local source contributes its discovery skills,

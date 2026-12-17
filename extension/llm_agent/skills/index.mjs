@@ -18,4 +18,4 @@ export {
   buildUserPluginDelivery,
   assertReadSkillsWired,
 } from './registry.mjs';
-export { listSkillLibrary, readSkillInstructions, _resetSkillLibraryCache } from './skill-library.mjs';
+export { listSkillLibrary, readSkillInstructions, readLoopSkillInstructions, _resetSkillLibraryCache } from './skill-library.mjs';

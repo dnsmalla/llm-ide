@@ -44,7 +44,7 @@ import {
   AGENT_SDK_PROVIDER, resolveAgentEngineAuth, agentEngineHomeFor, agentEngineEnv, normalizeModelUsage,
   resolveMaxBudgetUsd, usageOnly,
 } from './engine.mjs';
-import { readSkillInstructions } from '../skills/index.mjs';
+import { readLoopSkillInstructions } from '../skills/index.mjs';
 import { buildLoopSkillsText } from '../../core/prompt-framing.mjs';
 import { neutralizePromptFences } from '../../core/utils.mjs';
 import { resolveLanguage } from '../../providers/runtime.mjs';
@@ -248,7 +248,7 @@ export async function runLoopAgent(
     projectId = null, budget = resolveMaxBudgetUsd, remainingRunUsd = null, outputSchema = null, planOnly = false,
     runChecks = null,
   } = {},
-  { readSkill = readSkillInstructions } = {},
+  { readSkill = readLoopSkillInstructions } = {},
 ) {
   if (typeof root !== 'string' || !root) throw new Error('root is required');
   // `extraRoots` must already be validated (validateLoopExtraRoots).

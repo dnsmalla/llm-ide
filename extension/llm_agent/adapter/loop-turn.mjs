@@ -26,7 +26,7 @@ import { resolveCustomProviderDispatch } from '../../providers/providers.mjs';
 import { createChatModel, runToolTurn, CAP_STOP_PREFIX } from '../../providers/adapter/index.mjs';
 import { listConnectionModels } from '../../providers/provider-models.mjs';
 import { getConnection, getSettings } from '../../server/provider-connections.mjs';
-import { readSkillInstructions } from '../skills/index.mjs';
+import { readLoopSkillInstructions } from '../skills/index.mjs';
 import { createProgressGuard } from '../sdk/loop-progress.mjs';
 import { createToolAccounting } from '../sdk/tool-accounting.mjs';
 import { MAX_LOOP_MESSAGE_CHARS } from '../sdk/constants.mjs';
@@ -159,7 +159,7 @@ export async function runProviderLoopAgent(
     outputSchema = null, planOnly = false, runChecks = null,
     projectId = null, budget = resolveMaxBudgetUsd, remainingRunUsd = null,
   } = {},
-  { readSkill = readSkillInstructions, db = null, fetchImpl, chatFetch, modelFor, walkDeadlineMs = WALK_DEADLINE_MS } = {},
+  { readSkill = readLoopSkillInstructions, db = null, fetchImpl, chatFetch, modelFor, walkDeadlineMs = WALK_DEADLINE_MS } = {},
 ) {
   if (typeof root !== 'string' || !root) throw new Error('root is required');
   const roots = [root, ...(Array.isArray(extraRoots) ? extraRoots : [])];
