@@ -10,7 +10,10 @@
 // but READ-ONLY and network-free: if no local clone exists we return an empty
 // catalog rather than cloning. All I/O is best-effort and never throws.
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { REQUIRED_SKILLS } from '../../core/required-skills.mjs';
+import { bundledSkillsRepo } from '../../core/skills-repo.mjs';
 // Repo location resolution ($SKILLS_REPO → <repo>/.skills → ~/skills → …)
 // lives in core/skills-repo.mjs — the LLM-sources registry and
 // kb/install-project-skills.mjs need the same resolution, and importing it
@@ -34,7 +37,7 @@ const _cache = new Map();
 // `repo` is the builtin source's resolved path (null if absent); skills gain
 // sourceId/sourceName. Cached per process; call _resetSkillLibraryCache() after
 // any add/update/remove/toggle.
-export function listSkillLibrary(userId, { gate } = {}) {
+export function listSkillLibrary(userId, { gate, bundled = bundledSkillsRepo() } = {}) {
   // The catalog's switches (LLMIDE_EXT_ACTIVE_SET; explicit null forces none).
   // The gate is applied INSIDE the build, before the first-wins dedupe, exactly
   // where the legacy per-source unchecked set is, so a same-id skill in a later
@@ -83,6 +86,19 @@ export function listSkillLibrary(userId, { gate } = {}) {
       });
     }
   }
+  // A stale ~/skills clone outranks the kit the app ships, so a skill the app needs can be absent from every source:
+  // take that one from the shipped kit. The user's own switches still apply.
+  if (bundled && enabled.has(BUILTIN_ID) && (!g || g.llmSourceActive(BUILTIN_ID))) {
+    const disabled = userId ? listDisabledItems(userId, BUILTIN_ID) : new Set();
+    for (const id of REQUIRED_SKILLS) {
+      if (seenIds.has(id)) continue;
+      const file = join(bundled, id, 'SKILL.md');
+      const fm = readFrontmatterNameDesc(file);
+      if (!fm || disabled.has(itemKey('skill', fm.name)) || (g && !g.librarySkillActive(BUILTIN_ID, fm.name))) continue;
+      seenIds.add(id);
+      skills.push({ id, family: 'skills', name: fm.name, description: fm.description, path: file, sourceId: BUILTIN_ID, sourceName: 'Central Skills' });
+    }
+  }
   // After every legacy source, so a legacy skill keeps its id.
   for (const k of installedSkills) {
     if (seenIds.has(k.id)) continue;
@@ -93,6 +109,17 @@ export function listSkillLibrary(userId, { gate } = {}) {
   const result = { repo: builtinRepo, skills };
   _cache.set(cacheKey, result);
   return result;
+}
+
+/**
+ * The REQUIRED_SKILLS that are nowhere on this computer: not in the user's library, the Central Skills folder or the
+ * shipped kit. One the user switched off is on disk, so it is their choice and not reported.
+ */
+export function missingRequiredSkills(userId, { bundled = bundledSkillsRepo() } = {}) {
+  const { skills } = listSkillLibrary(userId, { bundled });
+  const have = new Set(skills.map((s) => s.id));
+  const kits = [listSources().find((s) => s.id === BUILTIN_ID)?.location, bundled].filter(Boolean);
+  return REQUIRED_SKILLS.filter((id) => !have.has(id) && !kits.some((kit) => existsSync(join(kit, id, 'SKILL.md'))));
 }
 
 // Max SKILL.md chars sent as followable instructions. Generous — a skill is a

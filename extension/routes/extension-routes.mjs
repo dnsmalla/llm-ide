@@ -646,8 +646,9 @@ export async function handleExtensionRoute(req, res, { db, logger, requestId }) 
   // GET  /auth/me/llm-sources/<id>/discovery → agents/hooks/mcp listing (admin)
   if (method === 'GET' && url.split('?')[0] === '/auth/me/llm-sources') {
     const { listSourcesWithState, seedBuiltinOnce } = await import('../llm-sources/registry.mjs');
+    const { missingRequiredSkills } = await import('../llm_agent/skills/skill-library.mjs');
     seedBuiltinOnce();
-    send(res, 200, listSourcesWithState(req.user.id));
+    send(res, 200, { ...listSourcesWithState(req.user.id), missingRequired: missingRequiredSkills(req.user.id) });
     return;
   }
 

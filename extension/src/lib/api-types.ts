@@ -5110,6 +5110,8 @@ export type GetAuthMeLlmSourcesRequest = Record<string, never>;
 
 export type GetAuthMeLlmSourcesResponse200 = {
   sources: LlmSource[];
+  /** ids of the Central Skills the app needs that are nowhere on the core's computer (API 188) */
+  missingRequired?: string[];
 };
 
 export type GetAuthMeLlmSourcesResponse401 = CommonError;

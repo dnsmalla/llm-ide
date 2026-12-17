@@ -40,3 +40,12 @@ export function resolveCentralSkillsRepoFrom({ repoRoot, home, skillsRepo }) {
   }
   return null;
 }
+
+/**
+ * The kit a bundled core ships (<root>/.skills, a plain folder), or null in a source checkout or a build without it.
+ * It backs up a user's clone that wins the resolution above but is too old to hold a skill the app needs.
+ */
+export function bundledSkillsRepo(repoRoot = REPO_ROOT) {
+  const own = join(repoRoot, '.skills');
+  return !existsSync(join(own, '.git')) && existsSync(join(own, 'registry.yaml')) ? own : null;
+}

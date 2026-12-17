@@ -9,7 +9,7 @@ info:
   description: "Multi-user, self-hostable backend for the LLM-IDE conversation-driven\nproject system.  Every state-mutating endpoint requires a JWT access\ntoken; data is scoped per user (tenant) at the SQL layer.\n"
   license:
     name: "MIT"
-  x-api-version: 187
+  x-api-version: 188
 servers:
   - url: "https://{host}"
     variables:
@@ -2974,6 +2974,11 @@ paths:
                     type: "array"
                     items:
                       "$ref": "#/components/schemas/LlmSource"
+                  missingRequired:
+                    type: "array"
+                    items:
+                      type: "string"
+                    description: "ids of the Central Skills the app needs that are nowhere on the core's computer (API 188)"
         "401":
           description: "Unauthorized"
           content:

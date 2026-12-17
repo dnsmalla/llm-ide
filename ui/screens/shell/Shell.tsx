@@ -19,6 +19,8 @@ import { SectionErrorBoundary } from "./ErrorBoundary";
 import { CoreDownPanel, LoginPanel } from "./Panels";
 import { CrashReportBanner } from "./CrashReportBanner";
 import { LiveBanner } from "./LiveBanner";
+import { SkillsProblemDialog } from "./SkillsProblemDialog";
+import { checkRequiredSkills, type SkillsProblem } from "./skills-check";
 import { syncLiveRecordingFromHost } from "./live-status";
 import { dismissCrashNotice, loadCrashNotice, type CrashNotice } from "./crash-report";
 import { StatusBar } from "./StatusBar";
@@ -361,6 +363,29 @@ export function Shell({ initialSection, themeOverride }: ShellProps) {
       (body) => core.request("/auth/me/prefs", { method: "PUT", body }),
     ).catch(() => undefined);
   }, [session.signedIn, gate]);
+  // The skills the app needs, checked on open and after each core restart; a popup only when the repair failed. Not on a
+  // hub: its skills are the operator's.
+  const [skillsProblem, setSkillsProblem] = useState<SkillsProblem | null>(null);
+  const [skillsBusy, setSkillsBusy] = useState(false);
+  const skillsCheck = useRef(0);
+  const checkSkills = useCallback(async () => {
+    // The repair can take minutes: an answer for a session that ended, or an older check, is dropped.
+    const mine = ++skillsCheck.current;
+    const current = () => skillsCheck.current === mine;
+    setSkillsBusy(true);
+    try {
+      const problem = await checkRequiredSkills((path, opts) => core.request<unknown>(path, opts), (text) => { if (current()) setSectionNotice({ text, at: navRef.current.active }); });
+      if (current()) setSkillsProblem(problem);
+    } catch { /* the core is unreachable: the core status says so, and the next open checks again */ }
+    if (current()) setSkillsBusy(false);
+  }, []);
+  const checkSkillsHere = session.signedIn && gate === "open" && modeKnown && !remoteMode;
+  useEffect(() => {
+    if (!checkSkillsHere) return undefined;
+    void checkSkills();
+    return () => { skillsCheck.current += 1; setSkillsProblem(null); setSkillsBusy(false); };
+  }, [checkSkillsHere, checkSkills]);
+  const closeSkillsProblem = useCallback(() => setSkillsProblem(null), []);
   const overridden = useRef(initialSection != null);
   // A home section whose feature is off (or was not compiled in) falls back to Library, as the Mac's resolveHome does.
   const usableHome = (): SectionId => selectHome(readHome(), features.usable);
@@ -614,6 +639,7 @@ export function Shell({ initialSection, themeOverride }: ShellProps) {
       {guideOpen ? <GuideDialog closeLabel={guideFirstRun ? "Get started" : undefined} onClose={() => { setGuideOpen(false); setGuideFirstRun(false); }} onNavigate={(section, anchor) => { setGuideOpen(false); setGuideFirstRun(false); if (anchor) shellBus.publish({ type: "goto-section", section, anchor }); else onSelect(section); }} onStartTour={(flow) => { setGuideOpen(false); setGuideFirstRun(false); startTour(flow); }} /> : null}
       {tour ? <TourOverlay tour={tour} activeSection={nav.active} onSelectSection={onSelect} onNext={nextTour} onBack={backTour} onSkip={skipTour} /> : null}
       {permissionsOpen ? <div className="sh-modal" role="dialog" aria-modal="true" aria-labelledby="sh-permissions-title"><div className="sh-modal-card"><h2 id="sh-permissions-title" className="sh-panel-title">Permissions</h2><p className="sh-panel-text">Accessibility, Screen Recording and Microphone permissions belong to the Mac app’s live-capture engine. The desktop has no capture engine, so there is nothing to grant here.</p><div className="sh-form-actions"><button type="button" className="sh-button" onClick={() => setPermissionsOpen(false)}>Close</button></div></div></div> : null}
+      {skillsProblem && !guideOpen && !leave ? <SkillsProblemDialog problem={skillsProblem} busy={skillsBusy} onRetry={() => void checkSkills()} onOpenLibrary={() => { closeSkillsProblem(); onSelect("library"); }} onClose={closeSkillsProblem} /> : null}
       {leave ? <LeaveProjectDialog labels={leave.labels} onStay={cancelLeave} onLeave={confirmLeave} /> : null}
       {quickOpen ? <QuickSwitchDialog recent={recentAll.entries} activeRoot={project?.root ?? null} onOpen={(i) => { setQuickOpen(false); void openRecent(i); }} onClose={() => setQuickOpen(false)} /> : null}
     </div>

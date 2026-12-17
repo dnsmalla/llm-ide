@@ -2477,6 +2477,14 @@
               "items": {
                 "$ref": "#/$defs/LlmSource"
               }
+            },
+            "missingRequired": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "x-optional": true,
+              "description": "ids of the Central Skills the app needs that are nowhere on the core's computer (API 188)"
             }
           }
         },

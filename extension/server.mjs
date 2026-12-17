@@ -605,7 +605,9 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //          POST /kb/google/options (accepted and echoed; only an explicit false turns it off). While off, /kb/google/gmail/fetch
 //          and /kb/google/sync (and the scheduled sources.update run, which skips it) answer 409 GOOGLE_PRODUCT_DISABLED.
 //          Indexed notes are kept. No route is added.
-const SERVER_API_VERSION = 187;
+//   v188 — additive: GET /auth/me/llm-sources also answers `missingRequired` (ids of the Central Skills the app needs that
+//          are nowhere on the core's computer). The desktop checks it on open. No route is added.
+const SERVER_API_VERSION = 188;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
 const ALL_ENDPOINTS = [
