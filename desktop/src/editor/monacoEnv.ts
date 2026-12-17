@@ -4,8 +4,8 @@
 // (The editor.api + contribution subpaths did not wire the TypeScript mode in this build.)
 import * as monaco from "monaco-editor";
 
-// Same module instance as the index's TypeScript contribution (one file, one registration).
-export { getTypeScriptWorker } from "monaco-editor/language/typescript/monaco.contribution.js";
+// Side-effect import: registers the TypeScript mode on the same module instance as the index.
+import "monaco-editor/language/typescript/monaco.contribution.js";
 import EditorWorker from "monaco-editor/editor/editor.worker.js?worker";
 import TsWorker from "monaco-editor/language/typescript/ts.worker.js?worker";
 

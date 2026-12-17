@@ -56,6 +56,12 @@ typecheck-desktop:
 	  cd desktop && npx tsc --noEmit -p .; \
 	else echo "typecheck-desktop: desktop/node_modules missing; run: npm ci --prefix desktop"; [ "$(ALLOW_SKIP)" = 1 ] || exit 1; fi
 
+# Extension tests that read schema/ fixtures or contracts. A schema/ change runs `regression` but not the
+# extension suite (pre-push runs `make test` only for extension/ changes), so these run here every time.
+.PHONY: test-schema-consumers
+test-schema-consumers:
+	cd extension && node --test $$(grep -rl --include='*.test.mjs' 'schema/' tests)
+
 # test-desktop-node is under 2 s and is part of `make regression`; the cargo
 # step compiles Tauri (minutes cold), so it stays out of the regression gate
 # (desktop-ci.yml runs it).
@@ -111,7 +117,7 @@ test-ios-app:
 # graph-kit-checkout goes FIRST: it is a one-line precondition. The extension
 # suite (`make test`) and cargo (`make test-desktop`) stay separate: the
 # pre-push hook runs `make test` for extension/ pushes, desktop-ci runs cargo.
-regression: graph-kit-checkout graphkit-pin-check loop-kit-checkout loopkit-pin-check loopkit-install loopkit-core-test loopkit-autotasks-test loopkit-generator-test contract-gates test-desktop-node typecheck-desktop lint-ui agent-v2-gates graph-gates eval-check
+regression: graph-kit-checkout graphkit-pin-check loop-kit-checkout loopkit-pin-check loopkit-install loopkit-core-test loopkit-autotasks-test loopkit-generator-test contract-gates test-desktop-node typecheck-desktop lint-ui agent-v2-gates graph-gates eval-check test-schema-consumers
 
 # React hook-bug gate (rules-of-hooks + exhaustive-deps) for ui/screens, ui/kit/src,
 # desktop/src and web/src; ratcheted against scripts/ui-lint-baseline.json. Uses

@@ -579,7 +579,7 @@ function writeMovedNotice(legacyDir, dataDir, report) {
     'For ONE boot the originals are kept as <name>.pre-move in this folder. The next',
     'server boot deletes them, after that boot has opened the new DB healthily. If',
     'that next boot looks wrong, do not start it: restore from the .pre-move files',
-    '(see docs/how-to/data-location-and-rollback.md). After that there is no copy',
+    '(see docs/how-to/maintain-and-restore-database.md). After that there is no copy',
     'except backups.',
     '',
     'Still here: backups/ (old DB copies, not moved; delete them by hand once you',

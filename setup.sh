@@ -115,7 +115,7 @@ if ! command -v cargo &> /dev/null && [ -x "$RUST_PATH_HINT/cargo" ]; then
     export PATH="$RUST_PATH_HINT:$PATH"
 fi
 if command -v cargo &> /dev/null; then
-    echo "✅ Rust detected: $(cargo --version)  (desktop needs 1.88+)"
+    echo "✅ Rust detected: $(cargo --version)  (desktop needs 1.90+)"
 else
     echo "❌ Rust is not installed (needed for the desktop app only)."
     echo "   Install: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh   then open a new shell"

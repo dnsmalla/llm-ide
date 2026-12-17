@@ -2,11 +2,10 @@
 //
 // Port of the retired Swift app's models that owned the project-folder file
 // format (DocTemplate, DocCommand, TemplateSurface; in git history).
-// Every function names the Swift function it mirrors. The on-disk bytes are
-// the contract: an older Mac build must read what this module writes (see
-// docs/kits/docs-kit.md §5a), so `renderTemplateMarkdown` /
-// `renderCommandMarkdown` must produce byte-identical output to the Swift
-// `renderedMarkdown()` for the same input. The golden tests pin that.
+// The on-disk bytes are the contract: every reader of the stored files must
+// read what this module writes, so `renderTemplateMarkdown` /
+// `renderCommandMarkdown` must produce byte-identical output for the same
+// input. The golden tests pin that.
 //
 // Disk IO lives in kb/doc-project-files.mjs; this file only turns text into
 // objects and objects into text.
