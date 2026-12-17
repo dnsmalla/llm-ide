@@ -15,6 +15,9 @@ const run = promisify(execFile);
 const MAX_ZIP_BYTES = 5 * 1024 * 1024;
 const GIT_TIMEOUT_MS = 120_000;
 
+// -y keeps a symbolic link a link: without it zip packs the link's target (a file outside the repo), and the installer's link check never sees it.
+export const ZIP_ARGS = (zipPath) => ['-r', '-y', '-q', zipPath, '.', '-x', '.git/*'];
+
 const SCP = /^git@[A-Za-z0-9.-]+:[A-Za-z0-9._~/-]+$/;
 const REF = /^[A-Za-z0-9._/-]{1,128}$/;
 
@@ -47,7 +50,7 @@ export async function clonePluginZip({ url, ref, runCommand = run } = {}) {
     const head = await runCommand('git', ['rev-parse', 'HEAD'], { cwd: repo, timeout: 30_000, maxBuffer: 1024 * 1024 });
     const commit = String(head.stdout || '').trim();
     if (!/^[0-9a-f]{40}$/.test(commit)) throw Object.assign(new Error('could not read the cloned commit'), { code: 'GIT_FAILED', status: 502 });
-    await runCommand('zip', ['-r', '-q', zipPath, '.', '-x', '.git/*'], { cwd: repo, timeout: GIT_TIMEOUT_MS, maxBuffer: 1024 * 1024 });
+    await runCommand('zip', ZIP_ARGS(zipPath), { cwd: repo, timeout: GIT_TIMEOUT_MS, maxBuffer: 1024 * 1024 });
     const bytes = await readFile(zipPath);
     if (bytes.length === 0) throw Object.assign(new Error('the cloned plugin is empty'), { code: 'EMPTY', status: 400 });
     if (bytes.length > MAX_ZIP_BYTES) throw Object.assign(new Error(`the cloned plugin is larger than ${MAX_ZIP_BYTES} bytes`), { code: 'TOO_LARGE', status: 413 });
