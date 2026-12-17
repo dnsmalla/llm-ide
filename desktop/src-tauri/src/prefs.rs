@@ -583,6 +583,8 @@ fn normalize_features(list: &[String]) -> Vec<String> {
 /// At most this many origins, and their comma-joined text at most `MAX_WEB_ORIGINS_CHARS` (core_host's env bound).
 const MAX_WEB_ORIGINS: usize = 10;
 const MAX_WEB_ORIGINS_CHARS: usize = 2048;
+/// The most origin text the native dialog can show in full; a longer new list is refused, not cut.
+const WEB_ORIGINS_DIALOG_MAX_CHARS: usize = 300;
 
 fn port_ok(p: &str) -> bool {
     (1..=5).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()) && matches!(p.parse::<u32>(), Ok(1..=65535))
@@ -1089,6 +1091,13 @@ fn turns_on(current: bool, requested: Option<bool>) -> bool {
 /// the same list never shows a dialog. `ask` receives exactly the origins that would be added.
 fn gate_new_web_origins(current: &[String], requested: Option<&Vec<String>>, ask: impl FnOnce(&[String]) -> bool) -> Result<(), FsError> {
     let added = new_web_origins(current, requested);
+    // Refused before the dialog: a cut list would let the user approve addresses they cannot read in full.
+    if added.join(", ").chars().count() > WEB_ORIGINS_DIALOG_MAX_CHARS {
+        return Err(herr(
+            "too_long",
+            "These web addresses are too long to show in full for confirmation. Add fewer or shorter addresses at a time.",
+        ));
+    }
     if !added.is_empty() && !ask(&added) {
         return Err(herr("cancelled", "the web origins were not changed"));
     }
@@ -1102,12 +1111,11 @@ fn new_web_origins(current: &[String], requested: Option<&Vec<String>>) -> Vec<S
         .unwrap_or_default()
 }
 
-/// The origins named in the web-origins dialog. Capped so a long list cannot push the dialog off screen; a cut list
-/// ends in "..." so the user can see it is not the whole list.
+/// The origins named in the web-origins dialog. `gate_new_web_origins` refuses any list longer than the limit before
+/// this is called, so the text is the whole list; the cut and "..." below are only a backstop for other callers.
 fn web_origins_text(added: &[String]) -> String {
-    const MAX_CHARS: usize = 300;
     let joined = added.join(", ");
-    let shown: String = joined.chars().take(MAX_CHARS).collect();
+    let shown: String = joined.chars().take(WEB_ORIGINS_DIALOG_MAX_CHARS).collect();
     let more = if shown.len() < joined.len() { "..." } else { "" };
     format!("These web addresses will be able to pair with this app: {shown}{more}")
 }
@@ -1525,3 +1533,36 @@ mod ssh_lists_tests;
 #[cfg(test)]
 #[path = "prefs_gate_tests.rs"]
 mod gate_tests;
+
+#[cfg(test)]
+mod web_origin_length_tests {
+    use super::*;
+
+    fn long_origin(i: usize) -> String {
+        format!("https://{}.{}.example.com", "a".repeat(60), i)
+    }
+
+    #[test]
+    fn a_list_too_long_to_show_in_full_is_refused_and_the_dialog_never_opens() {
+        let list: Vec<String> = (0..5).map(long_origin).collect();
+        assert!(list.join(", ").chars().count() > WEB_ORIGINS_DIALOG_MAX_CHARS);
+        let asked = std::cell::Cell::new(false);
+        let err = gate_new_web_origins(&[], Some(&list), |_| {
+            asked.set(true);
+            true
+        })
+        .unwrap_err();
+        assert_eq!(err.code, "too_long");
+        assert!(!asked.get(), "the dialog must not open for a list it cannot show in full");
+    }
+
+    #[test]
+    fn a_list_that_fits_is_shown_in_full() {
+        let list = vec!["https://a.example.com".to_string(), "https://b.example.com".to_string()];
+        let text = web_origins_text(&list);
+        for origin in &list {
+            assert!(text.contains(origin.as_str()), "{text}");
+        }
+        assert!(!text.contains("..."), "{text}");
+    }
+}
