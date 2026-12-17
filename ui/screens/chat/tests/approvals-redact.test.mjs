@@ -12,7 +12,7 @@ before(async () => {
 
 const FIXTURES = [
   "ghp_" + "a".repeat(36), "github_pat_" + "b".repeat(82), "glpat-" + "c".repeat(24), "xoxb-1234567890-abcdef", "AIza" + "d".repeat(35), "AKIA" + "E".repeat(16),
-  "sk-ant-" + "f".repeat(20), "sk-proj-" + "g".repeat(24), "sk-" + "h".repeat(40), "Bearer " + "i".repeat(30), "https://x/?apiKey=abcDEF123", "ya29." + "j".repeat(30), "1//" + "k".repeat(30),
+  "sk-ant-" + "f".repeat(20), "sk-ant-" + "api03-ab_" + "f".repeat(20), "sk-ant-" + "api03-" + "f".repeat(20) + "_g-", "sk-proj-" + "g".repeat(24), "sk-" + "h".repeat(40), "Bearer " + "i".repeat(30), "https://x/?apiKey=abcDEF123", "ya29." + "j".repeat(30), "1//" + "k".repeat(30),
 ];
 
 test("every shared pattern redacts exactly what the core's redactor redacts (drift guard)", () => {

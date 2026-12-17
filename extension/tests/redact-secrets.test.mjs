@@ -147,6 +147,13 @@ test('redactSecrets scrubs Google OAuth2 access and refresh tokens', () => {
   }
 });
 
+test('redactSecrets masks an Anthropic key whose base64url body has an underscore, early or late, and keeps the text after it', () => {
+  const early = 'sk-ant-api03-' + 'ab_cdefghijklmnop';
+  const late = 'sk-ant-api03-' + 'abcdefghijklmnop' + '_' + 'qrstuv';
+  assert.equal(redactSecrets(`key ${early} end`), 'key [REDACTED] end');
+  assert.equal(redactSecrets(`key ${late} end`), 'key [REDACTED] end');
+});
+
 test('redactSecrets leaves ordinary text intact', () => {
   const msg = 'Bad request: the model name is invalid, check LLMIDE_MODEL.';
   assert.equal(redactSecrets(msg), msg);

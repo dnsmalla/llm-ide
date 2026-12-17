@@ -24,7 +24,8 @@ export const SECRET_SHAPES = Object.freeze([
   { name: 'npm token', re: /\bnpm_[A-Za-z0-9]{36,128}\b/ },
   { name: 'npm token', re: /\bnpm_[A-Za-z0-9]{36}\b/ },
   // Anthropic / OpenAI before the generic sk- rule, so a specific key is reported under its own name.
-  { name: 'Anthropic API key', re: /\bsk-ant-[A-Za-z0-9-]{10,}\b/ },
+  // The body is base64url: it can contain `_` and end in `-`, so no trailing `\b`.
+  { name: 'Anthropic API key', re: /\bsk-ant-[A-Za-z0-9_-]{10,}/ },
   { name: 'OpenAI project key', re: /\bsk-proj-[A-Za-z0-9_-]{20,}\b/ },
   { name: 'OpenAI API key', re: /\bsk-(?!ant-|proj-)[A-Za-z0-9]{20,}\b/ },
   { name: 'Google API key', re: /\bAIza[0-9A-Za-z\-_]{35}\b/ },

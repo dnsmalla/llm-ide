@@ -148,3 +148,10 @@ test("R-048 #3: call forms, shell variables and command substitution pass", () =
     '+password: "$(openssl_rand_base64_32)"',
   ]) assert.equal(shipScan(line), null, line);
 });
+
+test('an Anthropic key whose base64url body has an underscore is caught by the Ship scan, early or late', () => {
+  const early = 'sk-ant-api03-' + 'ab_cdefghijklmnop';
+  const late = 'sk-ant-api03-' + 'abcdefghijklmnop' + '_' + 'qrstuv';
+  assert.equal(shipScan(`+const k = "${early}"`), 'Anthropic API key');
+  assert.equal(shipScan(`+const k = "${late}"`), 'Anthropic API key');
+});
