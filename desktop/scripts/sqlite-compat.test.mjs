@@ -250,3 +250,24 @@ test('the compat workflow ships no extra files beside the module and its checksu
   assert.deepEqual(paths, ['sqlite-linux-compat.yml']);
   assert.match(wf(), /sqlite-compat-out\/\*\.node\.sha256/);
 });
+
+test('the workflow pins node-gyp to one exact release, never a floating 11.x', () => {
+  const text = wf();
+  const pinned = text.match(/^\s*NODE_GYP_VERSION: "([^"]+)"/m);
+  assert.ok(pinned, 'NODE_GYP_VERSION must be set in the env block');
+  assert.match(pinned[1], /^\d+\.\d+\.\d+$/);
+  // A floating spec such as node-gyp@11 would make the build depend on the day the job runs.
+  const specs = [...text.matchAll(/node-gyp@([^\s"]*)/g)].map((m) => m[1]);
+  assert.ok(specs.length > 0, 'the build step must invoke node-gyp');
+  for (const spec of specs) assert.equal(spec, '${NODE_GYP_VERSION}');
+});
+
+test('the workflow checks node-addon-api against the lockfile and installs the checked tarball', () => {
+  const text = wf();
+  assert.match(text, /npm pack "node-addon-api@\$\{addon_version\}"/);
+  assert.match(text, /check_tarball "[^"]+" "\$addon_integrity" node-addon-api/);
+  const install = text.split('\n').find((line) => line.includes('npm install'));
+  assert.ok(install, 'the build step must run npm install');
+  assert.match(install, /node-addon-api-\$\{ADDON_VERSION\}\.tgz/);
+  assert.doesNotMatch(text, /"node-addon-api@\$\{ADDON_VERSION\}"/);
+});
