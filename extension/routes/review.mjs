@@ -11,7 +11,7 @@
 import * as kb from '../kb/db.mjs';
 import { dispatchPlan, resolveDispatchItems } from '../agents/dispatcher.mjs';
 import { applyCodegen } from '../agents/codegen-apply.mjs';
-import { openPullRequest } from '../agents/github-pr.mjs';
+import { openPullRequest, assertOriginIsGithubRepo } from '../agents/github-pr.mjs';
 import { pushOffProviders } from '../kb/user.mjs';
 import { pushOffMessage } from '../core/git-push-command.mjs';
 import { runGuardrails } from '../guardrails/rules.mjs';
@@ -179,6 +179,18 @@ export async function handleReviewRoutes(req, res, ctx) {
           config: evalPayload.config || {},
         });
       } else if (item.kind === 'codegen-apply') {
+        // Settings → Repositories "Push" off for GitHub: the files are still written, nothing is pushed.
+        const prSkipped = evalPayload.pr?.ghRepo ? pushOffMessage(pushOffProviders(userId), 'github') : null;
+        // Optional follow-on: open a draft PR with the just-applied
+        // files committed onto a fresh branch. Triggered only when
+        // payload.pr names a repo AND a token resolves for it. The token is
+        // filled in by resolveReviewCreds (approve body > held-from-submit >
+        // the user's vault github.token), so a vault token means a PR opens
+        // even when the stored payload carried none; with no repo or no
+        // resolvable token we stop after writing ("files only").
+        const wantsPr = !prSkipped && !!(evalPayload.pr && evalPayload.pr.ghRepo && evalPayload.pr.ghToken);
+        // Checked before anything is written: a PR on another repository than `origin` would otherwise be refused after the files landed.
+        if (wantsPr) await assertOriginIsGithubRepo(item.payload.repoPath, evalPayload.pr.ghRepo);
         const apply = applyCodegen({
           repoPath: item.payload.repoPath,
           taskId: item.payload.taskId,
@@ -187,17 +199,8 @@ export async function handleReviewRoutes(req, res, ctx) {
           // R-034 #2: never re-read the raw allow-list at execution time.
           allowedRepos: filteredRepoAllowlist(kb.getDb(), userId),
         });
-        // Optional follow-on: open a draft PR with the just-applied
-        // files committed onto a fresh branch. Triggered only when
-        // payload.pr names a repo AND a token resolves for it. The token is
-        // filled in by resolveReviewCreds (approve body > held-from-submit >
-        // the user's vault github.token), so a vault token means a PR opens
-        // even when the stored payload carried none; with no repo or no
-        // resolvable token we stop after writing ("files only").
         let pr;
-        // Settings → Repositories "Push" off for GitHub: the files are still written, nothing is pushed.
-        const prSkipped = evalPayload.pr?.ghRepo ? pushOffMessage(pushOffProviders(userId), 'github') : null;
-        if (!prSkipped && evalPayload.pr && evalPayload.pr.ghRepo && evalPayload.pr.ghToken) {
+        if (wantsPr) {
           pr = await openPullRequest({
             repoPath: item.payload.repoPath,
             taskId: item.payload.taskId,

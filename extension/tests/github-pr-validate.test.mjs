@@ -7,6 +7,7 @@ process.env.NODE_ENV = 'test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { openPullRequest, assertSafeGhRepo, assertSafeBaseBranch, createDraftPr } from '../agents/github-pr.mjs';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ghpr-'));
@@ -40,6 +41,39 @@ test('openPullRequest rejects bad inputs before any git command or network call'
       /Invalid base branch/);
     assert.equal(fetched, 0);
   } finally { globalThis.fetch = origFetch; }
+});
+
+function gitRepoWithOrigin(origin) {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'ghpr-origin-'));
+  const git = (args) => spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
+  git(['init', '-q']);
+  git(['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'init']);
+  if (origin) git(['remote', 'add', 'origin', origin]);
+  return { repo, git };
+}
+
+test('a repository whose origin is another repository is refused before anything changes', async () => {
+  const { repo, git } = gitRepoWithOrigin('https://github.com/other/place.git');
+  try {
+    const before = git(['branch', '--list']).stdout;
+    await assert.rejects(
+      () => openPullRequest({ repoPath: repo, taskId: 't', files, ghRepo: 'owner/repo', ghToken: 'x' }),
+      (err) => err.message.includes('owner/repo'));
+    assert.equal(git(['branch', '--list']).stdout, before);
+    assert.equal(fs.existsSync(path.join(repo, '.llmide-auto')), false);
+  } finally { fs.rmSync(repo, { recursive: true, force: true }); }
+});
+
+test('a repository with no origin is refused the same way', async () => {
+  const { repo, git } = gitRepoWithOrigin(null);
+  try {
+    const before = git(['branch', '--list']).stdout;
+    await assert.rejects(
+      () => openPullRequest({ repoPath: repo, taskId: 't', files, ghRepo: 'owner/repo', ghToken: 'x' }),
+      (err) => err.message.includes('owner/repo'));
+    assert.equal(git(['branch', '--list']).stdout, before);
+    assert.equal(fs.existsSync(path.join(repo, '.llmide-auto')), false);
+  } finally { fs.rmSync(repo, { recursive: true, force: true }); }
 });
 
 test('createDraftPr posts a draft to api.github.com only and refuses a redirect', async () => {

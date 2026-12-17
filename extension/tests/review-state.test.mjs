@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 process.env.LLMIDE_JWT_SECRET = 'a'.repeat(48);
@@ -103,6 +104,28 @@ test('approve: a failed execution writes failed only over approved, and redacts 
   assert.equal(stored.status, 'failed');
   assert.ok(!JSON.stringify(stored.result).includes(TOKEN_SEG), 'token persisted in result');
   fs.rmSync(base, { recursive: true, force: true });
+});
+
+test('approve: a pull request on another repository than origin is refused before any file is written', async () => {
+  reset();
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'rs-origin-'));
+  try {
+    const repo = path.join(base, 'repo');
+    fs.mkdirSync(repo);
+    spawnSync('git', ['init', '-q'], { cwd: repo });
+    spawnSync('git', ['remote', 'add', 'origin', 'https://github.com/other/place.git'], { cwd: repo });
+    db.addUserRepo(U, repo, 'scratch');
+    const s = await call('POST', '/kb/review/submit', {
+      kind: 'codegen-apply',
+      payload: { repoPath: repo, taskId: 't1', files: [{ path: 'a.txt', content: 'x' }], tests: [], pr: { ghRepo: 'owner/repo' } },
+    });
+    assert.equal(s.body.guardrails.passed, true, JSON.stringify(s.body.guardrails));
+    const a = await call('POST', '/kb/review/approve', { id: s.body.id, pr: { ghToken: 'ghp_test' } });
+    assert.equal(a.status, 500, JSON.stringify(a.body));
+    assert.ok(a.body.error.message.includes('owner/repo'));
+    assert.equal(fs.existsSync(path.join(repo, '.llmide-auto')), false, 'no staging folder was written');
+    assert.equal(fs.existsSync(path.join(repo, 'a.txt')), false, 'no file was written');
+  } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });
 
 test('approve: guardrails failing at approval auto-reject the pending item (422)', async () => {
