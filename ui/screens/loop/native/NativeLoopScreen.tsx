@@ -1035,6 +1035,12 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
         return;
       }
     }
+    // A run that started while the approval was pending owns the cancel flag and the abort signal: do not touch them.
+    if (runningRef.current || startingRef.current) { setNotice("Another run started, so this stage did not run."); return; }
+    // A Stop from an earlier run must not cancel this one.
+    cancelledRef.current = false;
+    // Stop aborts this stage's agent call through this signal.
+    runAbortRef.current = new AbortController();
     setRunningStage(true);
     setRunLog((l) => [...l, `$ ${stage.name}`, ""]);
     try {
@@ -1045,6 +1051,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
       setRunLog((l) => [...l, e instanceof Error ? e.message : String(e)]);
       setNotice(e instanceof Error ? e.message : "The stage could not run.");
     } finally {
+      runAbortRef.current = null;
       setRunningStage(false);
       void refreshApproval(loop.id);
     }
