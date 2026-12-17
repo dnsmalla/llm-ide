@@ -79,11 +79,18 @@ test('everything else is refused and stays in place', () => {
   const root = worktree();
   fs.writeFileSync(path.join(root, 'untracked.txt'), 'mine\n');
   fs.symlinkSync(path.join(root, 'docs'), path.join(root, 'linkdir'));
+  fs.symlinkSync('.github', path.join(root, 'gh'));
+  fs.mkdirSync(path.join(root, '.husky'));
   const before = git(root, 'status', '--porcelain');
   const cases = [
     ['a CI file', DEL, { file_path: '.github/workflows/ci.yml' }, /CI or hook/],
     ['a CI file by dots', DEL, { file_path: 'docs/../.gitlab-ci.yml' }, /CI or hook/],
     ['a move into CI', MOVE, { from: 'keep.txt', to: '.GitHub/workflows/x.yml' }, /CI or hook/],
+    ['a move into CI through a link', MOVE, { from: 'keep.txt', to: 'gh/workflows/evil.yml' }, /link/],
+    ['a move to a lookalike hook folder', MOVE, { from: 'old.sh', to: '.hus\u212Ay/pre-commit' }, /CI or hook/],
+    ['another lookalike', MOVE, { from: 'old.sh', to: '.hu\u017Fky/pre-commit' }, /CI or hook/],
+    ['a move through a linked folder', MOVE, { from: 'keep.txt', to: 'linkdir/new/k.txt' }, /link/],
+    ['submodule settings', MOVE, { from: 'keep.txt', to: '.gitmodules' }, /CI or hook/],
     ['a secret', DEL, { file_path: '.env' }, /refused/],
     ['git itself', DEL, { file_path: '.git' }, /refused/],
     ['the plan', DEL, { file_path: '.factory/PLAN.md' }, /may not write under \.factory/],
@@ -104,6 +111,15 @@ test('everything else is refused and stays in place', () => {
   ];
   for (const [what, tool, input, re] of cases) assert.match(String(attempt(root, tool, input)), re, what);
   assert.equal(git(root, 'status', '--porcelain'), before);
+});
+
+test('a root given through a link works with either spelling of an absolute path', () => {
+  const root = worktree();
+  const alias = path.join(tmp, 'alias');
+  fs.symlinkSync(path.join(tmp, 'project'), alias);
+  const given = path.join(alias, 'system/loop-worktrees', path.basename(root));
+  assert.ok(attempt(given, DEL, { file_path: path.join(root, 'keep.txt') }).changed.has('keep.txt'));
+  assert.ok(attempt(given, MOVE, { from: path.join(given, 'old.sh'), to: path.join(root, 'n/old.sh') }).changed.has('n/old.sh'));
 });
 
 test('the agent is told about the tools only when it has them', () => {

@@ -326,6 +326,9 @@ export async function runLoopAgent(
   };
 
   const fileOp = (name, args) => {
+    // The hooks judged this call already; a delete must not depend on them alone.
+    const reason = loopToolRefusal(name, args, roots, { readOnly, writeScope, denyWrite, allowFileOps: fileOpsOn });
+    if (reason) throw new Error(reason);
     const text = runFileOp(name, args, root, { changed, created });
     progress.onWrite();
     return text;

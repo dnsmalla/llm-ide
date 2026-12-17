@@ -12,8 +12,10 @@ export const FILE_OP_TOOLS = new Set([LOOP_DELETE_TOOL, LOOP_MOVE_TOOL]);
 
 const IMPLEMENT_SKILL = 'skills/test-driven-development';
 const RUN_WORKTREE = /[\\/]system[\\/]loop-worktrees[\\/][^\\/]+$/;
-// CI and hook files decide what runs outside this run: never removed or created here, as Ship refuses them too.
-const CI_PATH = /(^|\/)(\.github|\.husky|\.githooks|\.circleci)(\/|$)|(^|\/)(\.gitlab-ci\.yml|lefthook\.yml|\.pre-commit-config\.yaml)$/i;
+// CI, hook and environment files decide what runs outside this run: never removed or created here, as Ship refuses them too.
+const CI_PATH = /(^|\/)(\.github|\.gitlab|\.husky|\.githooks|\.circleci)(\/|$)|(^|\/)(\.gitlab-ci\.yml|lefthook\.ya?ml|\.pre-commit-config\.ya?ml|azure-pipelines\.ya?ml|jenkinsfile|\.gitmodules|\.envrc)$/i;
+// NFKC folds lookalikes (the Kelvin sign, the long s) that a case-insensitive disk takes for plain letters.
+const isCiPath = (rel) => CI_PATH.test(rel.normalize('NFKC'));
 
 /** True for the one kind of step that gets the tools: Implement (its skill, no reports) in a Factory run's worktree. */
 export function fileOpsAllowed({ root, skills, readOnly, planOnly, writeScope, denyWrite }) {
@@ -26,7 +28,12 @@ export function fileOpsAllowed({ root, skills, readOnly, planOnly, writeScope, d
   } catch { return false; }
 }
 
-const relOf = (root, p) => path.relative(root, path.resolve(root, p)).split(path.sep).join('/');
+/** `p` relative to the root, whether it is relative or absolute and spells the root as given or as its real path. */
+function relOf(root, p) {
+  const abs = path.resolve(root, p);
+  const base = abs === root || abs.startsWith(root + path.sep) ? root : fs.realpathSync.native(root);
+  return path.relative(base, abs).split(path.sep).join('/');
+}
 
 /**
  * Why a delete or move may not run, or null. `writeRefusal(path)` is the step's own rule for Write (inside the repo,
@@ -39,7 +46,7 @@ export function fileOpRefusal(toolName, input, root, writeRefusal) {
     if (typeof p !== 'string' || !p.trim()) return `${toolName} needs ${move ? '"from" and "to"' : '"file_path"'}.`;
     const reason = writeRefusal(p);
     if (reason) return reason.replace(/^Write/, toolName);
-    if (CI_PATH.test(relOf(root, p))) return `${toolName} refused: ${p} is a CI or hook file.`;
+    if (isCiPath(relOf(root, p))) return `${toolName} refused: ${p} is a CI or hook file.`;
   }
   return null;
 }
@@ -50,7 +57,7 @@ const gitEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k])
 /** The file to remove: a plain file reached through no link, so what git holds and what is removed are the same. */
 function removable(root, p, created) {
   const real = fs.realpathSync.native(root);
-  const rel = relOf(real, path.isAbsolute(p) ? p.replace(root, () => real) : p);
+  const rel = relOf(root, p);
   const abs = path.join(real, rel);
   let stat;
   try { stat = fs.lstatSync(abs); } catch { throw new Error(`${p} does not exist`); }
@@ -73,8 +80,12 @@ export function runFileOp(toolName, input, root, { changed, created }) {
   const from = removable(root, move ? input.from : input.file_path, created);
   let to = null;
   if (move) {
-    to = { rel: relOf(from.real, path.isAbsolute(input.to) ? input.to.replace(root, () => from.real) : input.to) };
+    to = { rel: relOf(root, input.to) };
     to.abs = path.join(from.real, to.rel);
+    // A link or another spelling would land somewhere the rules above did not judge, such as .github behind a link.
+    let parent = path.dirname(to.abs);
+    while (!fs.existsSync(parent)) parent = path.dirname(parent);
+    if (fs.realpathSync.native(parent) !== parent) throw new Error(`${input.to} goes through a link or another spelling of a folder; use the folder's own path`);
     let taken = true;
     try { fs.lstatSync(to.abs); } catch { taken = false; }
     if (taken) throw new Error(`${input.to} already exists; nothing was moved`);
