@@ -19,9 +19,22 @@ public final class TasksStore: ObservableObject {
     @Published public private(set) var error: String?
     @Published public private(set) var runs: [Run] = []
     private var polls: [String: Task<Void, Never>] = [:]
+    /// Bumped by `reset()`: an answer that was still on its way then belongs to the old desktop and is dropped.
+    private var epoch = 0
     private weak var context: HostContext?
 
     public init(context: HostContext) { self.context = context }
+
+    /// A forgotten or replaced desktop must not leave its runs on screen or keep polling for them.
+    public func reset() {
+        for poll in polls.values { poll.cancel() }
+        polls.removeAll()
+        epoch += 1
+        tasks = []
+        runs = []
+        loading = false
+        error = nil
+    }
 
     private var host: HostConnection? {
         guard context?.isConnected == true else { return nil }
@@ -31,9 +44,13 @@ public final class TasksStore: ObservableObject {
     public func refresh() async {
         guard let host else { return }
         loading = true; error = nil
+        let mine = epoch
         do {
-            tasks = try await host.send(.tasksList, HostApiTasksListRequest(), as: HostApiTasksListResult.self).tasks
+            let list = try await host.send(.tasksList, HostApiTasksListRequest(), as: HostApiTasksListResult.self).tasks
+            guard mine == epoch else { return }
+            tasks = list
         } catch {
+            guard mine == epoch else { return }
             self.error = error.hostApiText
         }
         loading = false
@@ -42,13 +59,16 @@ public final class TasksStore: ObservableObject {
     public func run(_ task: HostApiTasksListResultTasksItem, projectId: String?, args: [String: String] = [:]) async {
         guard let host else { return }
         error = nil
+        let mine = epoch
         do {
             let r = try await host.send(.tasksRun, HostApiTasksRunRequest(args: args.isEmpty ? nil : args, projectId: projectId, taskId: task.id), as: HostApiTasksRunResult.self)
+            guard mine == epoch else { return }
             var run = Run(id: r.runId, taskLabel: task.label)
             run.status = "running"
             runs.insert(run, at: 0)
             poll(runId: r.runId)
         } catch {
+            guard mine == epoch else { return }
             self.error = error.hostApiText
         }
     }

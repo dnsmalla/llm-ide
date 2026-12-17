@@ -76,6 +76,8 @@ final class ConnectionService: ObservableObject {
     }
     weak var usageStore: UsageStore?
     weak var projectsStore: ProjectsStore?
+    weak var tasksStore: TasksStore?
+    weak var loopStore: LoopStore?
     /// Set at app launch: the pairing (address, pin, token) and the host name.
     weak var connectionStore: ConnectionStore?
     /// Called once when a PIN pairing earns its first token (not on a reconnect). AppModel uses it to copy the new
@@ -298,6 +300,9 @@ final class ConnectionService: ObservableObject {
         liveSinks.forEach { $0.resetForNewDevice() }
         usageStore?.resetForNewDevice()
         projectsStore?.resetForNewDevice()
+        // Otherwise the old desktop's runs stay on screen and their polls keep going.
+        tasksStore?.reset()
+        loopStore?.reset()
         reads.reset()
         // The next host may serve a different feature set; forget this one's until it says.
         hostCapabilities = nil

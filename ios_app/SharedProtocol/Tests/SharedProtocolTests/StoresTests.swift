@@ -265,6 +265,51 @@ struct FeatureStoreTests {
         #expect(s.issues.isEmpty && s.error == "No.")
     }
 
+    @Test("reset clears the Tasks and Loop screens and stops the task polls")
+    func resetForAnotherDesktop() async throws {
+        ctx.scripted.reply = { cmd, _ in
+            switch cmd {
+            case .tasksRun: return enc(HostApiTasksRunResult(runId: "run-1"))
+            case .tasksStatus: return enc(HostApiTasksStatusResult(status: "running"))
+            case .loopIssues: return enc(HostApiLoopIssuesResult(issues: [.init(id: "7", title: "Old")]))
+            default: return Data("{}".utf8)
+            }
+        }
+        let loop = LoopStore(context: ctx)
+        await loop.loadIssues(projectId: "p1")
+        loop.reset()
+        #expect(loop.issues.isEmpty && loop.runs.isEmpty && loop.history.isEmpty && loop.error == nil)
+        let tasks = TasksStore(context: ctx)
+        await tasks.run(.init(available: true, description: "d", group: "g", id: "t", label: "T", scope: "global"), projectId: nil)
+        #expect(!tasks.runs.isEmpty)
+        tasks.reset()
+        #expect(tasks.runs.isEmpty && tasks.error == nil)
+        let polled = ctx.scripted.calls(.tasksStatus).count
+        try await Task.sleep(nanoseconds: 1_800_000_000) // one poll interval and a little more
+        #expect(ctx.scripted.calls(.tasksStatus).count == polled, "no poll survives a reset")
+    }
+
+    @Test("an answer that arrives after a reset belongs to the old desktop and is dropped")
+    func lateAnswerAfterReset() async {
+        let tasks = TasksStore(context: ctx)
+        let loop = LoopStore(context: ctx)
+        ctx.scripted.reply = { cmd, _ in // the reset lands while the request is on its way
+            tasks.reset(); loop.reset()
+            switch cmd {
+            case .tasksRun: return enc(HostApiTasksRunResult(runId: "run-1"))
+            case .loopIssues: return enc(HostApiLoopIssuesResult(issues: [.init(id: "7", title: "Old")]))
+            case .loopList: return enc(HostApiLoopListResult(runs: [.init(createdAt: "2026-11-12T00:00:00Z", id: "cmd-0001", issueCount: 1, state: "running")]))
+            default: throw HostApiRejection(replyTo: nil, code: "denied", message: "Old desktop.")
+            }
+        }
+        await tasks.run(.init(available: true, description: "d", group: "g", id: "t", label: "T", scope: "global"), projectId: nil)
+        await tasks.refresh()
+        await loop.loadIssues(projectId: "p1")
+        await loop.refresh(projectId: "p1")
+        #expect(tasks.runs.isEmpty && tasks.error == nil && !tasks.loading)
+        #expect(loop.issues.isEmpty && loop.runs.isEmpty && loop.error == nil && !loop.loading)
+    }
+
     @Test("a refused task cancel keeps the run and says why")
     func taskCancelRefused() async {
         ctx.scripted.reply = { cmd, _ in

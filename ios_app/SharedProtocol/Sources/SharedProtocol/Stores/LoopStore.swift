@@ -12,8 +12,20 @@ public final class LoopStore: ObservableObject {
     @Published public private(set) var loading = false
     @Published public var error: String?
     private weak var context: HostContext?
+    /// Bumped by `reset()`: an answer that was still on its way then belongs to the old desktop and is dropped.
+    private var epoch = 0
 
     public init(context: HostContext) { self.context = context }
+
+    /// A forgotten or replaced desktop must not leave its runs on screen or keep polling for them.
+    public func reset() {
+        epoch += 1
+        runs = []
+        issues = []
+        history = []
+        loading = false
+        error = nil
+    }
 
     private var host: HostConnection? {
         guard context?.isConnected == true else { return nil }
@@ -22,13 +34,21 @@ public final class LoopStore: ObservableObject {
 
     public func refresh(projectId: String?) async {
         guard let host else { return }
+        let mine = epoch
         do {
-            runs = try await host.send(.loopList, HostApiLoopListRequest(projectId: projectId), as: HostApiLoopListResult.self).runs
+            let list = try await host.send(.loopList, HostApiLoopListRequest(projectId: projectId), as: HostApiLoopListResult.self).runs
+            guard mine == epoch else { return }
+            runs = list
             if let projectId {
-                history = try await host.send(.loopHistory, HostApiLoopHistoryRequest(projectId: projectId), as: HostApiLoopHistoryResult.self).runs
+                let past = try await host.send(.loopHistory, HostApiLoopHistoryRequest(projectId: projectId), as: HostApiLoopHistoryResult.self).runs
+                guard mine == epoch else { return }
+                history = past
             } else { history = [] }
             error = nil
-        } catch { self.error = error.hostApiText }
+        } catch {
+            guard mine == epoch else { return }
+            self.error = error.hostApiText
+        }
     }
 
     public func loadIssues(projectId: String?) async {
@@ -36,10 +56,16 @@ public final class LoopStore: ObservableObject {
         issues = []
         guard let host else { error = "Not connected to the desktop."; return }
         loading = true
+        let mine = epoch
         do {
-            issues = try await host.send(.loopIssues, HostApiLoopIssuesRequest(limit: 50, projectId: projectId), as: HostApiLoopIssuesResult.self).issues
+            let list = try await host.send(.loopIssues, HostApiLoopIssuesRequest(limit: 50, projectId: projectId), as: HostApiLoopIssuesResult.self).issues
+            guard mine == epoch else { return }
+            issues = list
             error = nil
-        } catch { self.error = error.hostApiText }
+        } catch {
+            guard mine == epoch else { return }
+            self.error = error.hostApiText
+        }
         loading = false
     }
 

@@ -37,6 +37,9 @@ final class AppModel: ObservableObject {
         projectsStore = ProjectsStore(connection: connection, connectionStore: connectionStore)
         tasksStore = TasksStore(context: connection)
         loopStore = LoopStore(context: connection)
+        // Weak links, so a Forget (resetStoresForNewDevice) clears the Tasks and Loop screens too.
+        connection.tasksStore = tasksStore
+        connection.loopStore = loopStore
         // Remember the live project list for the offline-sync queue's picker (ids and names only).
         // `noteProjects` ignores an empty list, so a failed or still-loading session never erases it.
         projectsSink = projectsStore.$state.sink { [weak syncStore] state in

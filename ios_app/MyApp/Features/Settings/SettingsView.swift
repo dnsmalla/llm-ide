@@ -79,11 +79,20 @@ struct SettingsView: View {
 
                             Button(role: .destructive) {
                                 let token = connectionStore.hostApiToken
+                                // One scan pairs both, so Forget must not leave this desktop in the Talk store. Talk paired
+                                // with another host (an SSH server) is not this desktop and stays.
+                                let talkToo = !talk.store.hostApiPin.isEmpty && talk.store.hostApiPin == connectionStore.hostApiPin
+                                let talkToken = talk.store.hostApiToken
+                                if talkToo { talk.controller.stop() }
                                 Task {
                                     await connection.revokeOnHost(token: token)
                                     connection.disconnect()
                                     connectionStore.clear()
                                     connection.resetStoresForNewDevice()
+                                    guard talkToo else { return }
+                                    await talk.connection.revokeOnHost(token: talkToken)
+                                    talk.connection.disconnect()
+                                    talk.store.clear()
                                 }
                             } label: {
                                 HStack {
