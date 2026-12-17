@@ -198,7 +198,9 @@ review** instead of shipping, with Approve and Request changes. See
 [Edit the Factory process](../how-to/edit-factory-process.md).
 
 **Verify loopback.** Verify is the tests, then the AI review of the code step's changes. When it fails, the findings are
-added to `.factory/PLAN.md` (Factory; `.factory/FINDINGS.md` in other loops) and the code step runs again. The number of
+added to `.factory/FINDINGS.md` and the code step runs again. In a Factory run a review's blocking findings also become
+open tasks in `.factory/PLAN.md`, in its last section "Fixes from the review"; the section is taken out
+before every review and comes back only when that review asks for changes, so fixed findings never stay in the plan. The number of
 rounds is up to 3 for every code-writing loop (a lower iteration setting lowers it), except a Test loop step, which
 gets two: one round and one fix round (see "The test step plan"). The same failure twice in a row
 stops the run early. After the last round, or on a cost or time limit, the run stops (`stopped.limit`) with a warning and
