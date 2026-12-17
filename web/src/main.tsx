@@ -6,6 +6,7 @@ import "./web.css";
 import { createRoot } from "react-dom/client";
 import { initTheme } from "./ui/index.ts";
 import { App } from "./App.tsx";
+import { RootErrorBoundary } from "@llmide/screens/shell/ErrorBoundary.tsx";
 
 initTheme();
 
@@ -18,7 +19,8 @@ async function mount() {
     root.render(<GalleryApp />);
     return;
   }
-  root.render(<App />);
+  // Without it a render throw leaves a blank page with no way back.
+  root.render(<RootErrorBoundary><App /></RootErrorBoundary>);
 }
 void mount();
 

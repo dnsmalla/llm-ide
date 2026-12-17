@@ -38,6 +38,15 @@ test("the package pins exact versions only", () => {
   for (const [name, v] of Object.entries({ ...pkg.dependencies, ...pkg.devDependencies })) assert.match(v, /^\d+\.\d+\.\d+$/, name);
 });
 
+test("the web entry wraps the app in the shared error boundary, and its crash panel is styled", () => {
+  const main = readFileSync(join(WEB, "src/main.tsx"), "utf8");
+  const css = readFileSync(join(WEB, "src/web.css"), "utf8");
+  assert.match(main, /import \{ RootErrorBoundary \} from "@llmide\/screens\/shell\/ErrorBoundary\.tsx";/);
+  assert.match(main, /<RootErrorBoundary>\s*<App \/>\s*<\/RootErrorBoundary>/);
+  assert.match(css, /^\.sh-panel \{/m);
+  assert.match(css, /^\.sh-button \{/m);
+});
+
 test("no source uses raw HTML or dynamic code", () => {
   const walk = (d) => readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirectory() ? walk(join(d, f)) : [join(d, f)]));
   for (const f of walk(join(WEB, "src"))) {
