@@ -119,6 +119,8 @@ private struct IssuePickerSheet: View {
     @State private var chosen: Set<String> = []
     /// Kept here: the screen's 4 s refresh clears `loop.error` on success, which would hide why a start failed.
     @State private var startError: String?
+    /// A second tap during the request would start a second run.
+    @State private var starting = false
 
     var body: some View {
         NavigationStack {
@@ -153,11 +155,16 @@ private struct IssuePickerSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Start (\(chosen.count))") {
-                        guard let projectId else { return }
+                        guard let projectId, !starting else { return }
                         startError = nil
-                        Task { if await loop.start(issueIds: Array(chosen), projectId: projectId) { dismiss() } else { startError = loop.error } }
+                        starting = true
+                        Task {
+                            let ok = await loop.start(issueIds: Array(chosen), projectId: projectId)
+                            starting = false
+                            if ok { dismiss() } else { startError = loop.error }
+                        }
                     }
-                    .disabled(chosen.isEmpty || projectId == nil)
+                    .disabled(chosen.isEmpty || projectId == nil || starting)
                 }
             }
             .task { await loop.loadIssues(projectId: projectId) }
