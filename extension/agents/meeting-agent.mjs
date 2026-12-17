@@ -408,11 +408,6 @@ function stopQuestionLoop(run) {
 }
 
 async function tickRun(run) {
-  const refusal = authority(run.userId);
-  if (refusal) {
-    recordDecision(run, `authority: ${refusal}`);
-    return;
-  }
   const now = Date.now();
 
   // Incremental fetch: only pull captions with seq > run.lastSeenSeq.
@@ -453,6 +448,13 @@ async function tickRun(run) {
     runs.delete(run.sessionId);
     run.agentRun?.finish({ status: 'ok' });
     emitOsEvent(run.userId, 'agent-run');
+    return;
+  }
+
+  // Plan H1.2: re-checked before any model work, but after the lifecycle checks, so a refused member's run still ends with its capture.
+  const refusal = authority(run.userId);
+  if (refusal) {
+    recordDecision(run, `authority: ${refusal}`);
     return;
   }
 

@@ -243,6 +243,23 @@ test('a tick refuses to draft a question once the member may no longer run the m
   reset();
 });
 
+test('a refused member whose capture stopped still ends the run (no timer left behind)', async () => {
+  reset();
+  meetingAgent._setAuthorityForTests(() => 'role_denied');
+  liveSessions.appendCaptions('user-f', 'sess-F2', [
+    { speaker: 'Alice', text: 'agent, status?', ts: Date.now(), source: 'extension-cc' },
+  ]);
+  await meetingAgent.dispatchAgent({ userId: 'user-f', sessionId: 'sess-F2' });
+  try {
+    liveSessions.finalizeSession('user-f', 'sess-F2');
+    await meetingAgent._tickForTests('sess-F2');
+    assert.equal(meetingAgent.getRunBySessionId('sess-F2'), null, 'the finalized capture ends the run');
+    assert.equal(meetingAgent.anyMeetingRunInFlight(), false);
+  } finally {
+    reset();
+  }
+});
+
 // ── An evicted live session ends the run (no 'no-session' forever) ──
 test('a run whose live session was evicted ends after a bounded number of ticks', async () => {
   reset();
