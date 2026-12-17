@@ -202,6 +202,21 @@ test('a member demoted after approval cannot claim the command', async () => {
   }
 });
 
+test('a phone cancel of a claimed command ends it, and the desktop is refused from then on', async () => {
+  reset();
+  const id = await approved();
+  const { claimToken } = (await call('POST', `/bus/commands/${id}/claim`, {})).body;
+  const cancel = await call('POST', `/bus/commands/${id}/cancel`, {}, { client: 'ios-native', proof: null });
+  assert.equal(cancel.status, 200, cancel.text);
+  assert.equal(cancel.body.command.state, 'cancelled');
+  assert.equal(q.getJob(A, id).state, 'cancelled');
+  assert.equal((await call('POST', `/bus/commands/${id}/events`, { claimToken, type: 'progress', payload: { step: 'x' } })).status, 409);
+  assert.equal((await call('POST', `/bus/commands/${id}/finish`, { claimToken, state: 'succeeded', result: {} })).status, 409);
+  const again = await call('POST', `/bus/commands/${id}/cancel`, {}, { client: 'ios-native', proof: null });
+  assert.equal(again.status, 200);
+  assert.equal(again.body.command.state, 'cancelled');
+});
+
 test('an expired lease is released by the sweep and the phone sees it interrupted', async () => {
   reset();
   const id = await approved();

@@ -9,7 +9,7 @@ import { usedUsdMonth } from '../../kb/usage.mjs';
 import {
   createCommand, getCommand, getCommandArgs, approveCommand, denyCommand, cancelPending, expireStale, expireStaleAllSystem,
   ensureTerminal, appendEvent, terminalFor, backfillTerminalsSystem, purgeOldCommandsSystem, isKindEnabled, ERROR_CODES,
-  expireDesktopLeasesSystem, expireOldDesktopCommandsSystem,
+  expireDesktopLeasesSystem, expireOldDesktopCommandsSystem, cancelClaimedCommand,
 } from '../../kb/bus-store.mjs';
 import { reapOrphanedRunningSystem } from '../../kb/job-queue.mjs';
 import { resolveProjectRoot } from '../../kb/project-roots.mjs';
@@ -291,6 +291,8 @@ export function createBus({
       if (cmd.state === 'cancelled') return cmd; // idempotent
       throw new BusError(409, 'ALREADY_FINISHED', 'this command has already finished', { state: cmd.state });
     }
+    // A desktop-claimed job is not in this runner: runner.cancel would only set a flag that nothing reads.
+    if (cancelClaimedCommand(userId, id)) return getCommand(userId, id);
     const r = runner.cancel(userId, id);
     if (!r.ok) throw new BusError(409, 'ALREADY_FINISHED', 'this command has already finished');
     ensureTerminal(userId, id);

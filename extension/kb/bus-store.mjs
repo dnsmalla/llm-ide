@@ -396,6 +396,25 @@ export function finishClaimedCommand(userId, id, { token, state, result, errorCo
   })();
 }
 
+/**
+ * Cancel a command the desktop has claimed (its job is 'running' under a desktop lease). The core runner never holds
+ * such a job, so its abort cannot reach it: the job is ended here. The desktop's next progress post is then refused
+ * (LEASE_LOST), which is how it learns to stop its runs.
+ * @returns {boolean} false when the command is not a running desktop job (nothing is changed).
+ */
+export function cancelClaimedCommand(userId, id) {
+  const db = getDb();
+  return db.transaction(() => {
+    const r = leaseRow(userId, id);
+    const job = getJob(userId, id);
+    if (!r || r.state !== 'enqueued' || !job || job.runner !== 'desktop' || job.state !== 'running') return false;
+    finishJobSystem(id, 'cancelled', { error: 'cancelled' });
+    ensureTerminal(userId, id);
+    db.prepare('UPDATE bus_commands SET lease_expires_at=NULL WHERE user_id=? AND id=?').run(userId, id);
+    return true;
+  })();
+}
+
 /** A running desktop command whose lease ran out: interrupted, with one terminal event naming the lost lease. */
 export function expireDesktopLeasesSystem({ now = Date.now() } = {}) {
   const db = getDb();
