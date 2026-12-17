@@ -109,6 +109,8 @@ final class SyncStore: ObservableObject {
     }
 
     private func attach(_ d: SyncDevice) {
+        // The old device must not save its state over the new pairing's Keychain item.
+        device?.onStateChange = nil
         device = d
         d.onStateChange = { _ = Keychain.save($0, .state) }
     }
@@ -189,6 +191,7 @@ final class SyncStore: ObservableObject {
             let (d, stored) = try await preparedDevice(pair: pair, name: name, store: c)
             try await awaitDesktop(d, c)
             // `c` stays the live session (`mega = c` below), so it is not logged out here; only a superseded `mega` is.
+            device?.onStateChange = nil  // a refresh of the old device must not save over the new state
             let saved = Keychain.save(stored, .keys) && Keychain.save(d.state, .state)
                 && Keychain.save(StoredMega(email: email, folder: folder, session: session), .mega)
             guard saved else {
@@ -217,6 +220,7 @@ final class SyncStore: ObservableObject {
             enrollStep = .working("Checking the desktop's key…")
             let (d, stored) = try await preparedDevice(pair: pair, name: name, store: store)
             try await awaitDesktop(d, store)
+            device?.onStateChange = nil  // a refresh of the old device must not save over the new state
             guard Keychain.save(stored, .keys) && Keychain.save(d.state, .state) else { enrollStep = .failed("This phone couldn't save the sign-in to its Keychain. Try again."); return }
             prepared = nil; pendingPair = nil
             await retireStores(keeping: .sftp)  // re-pairing to the own server drops the old MEGA or Box session secrets
@@ -261,21 +265,29 @@ final class SyncStore: ObservableObject {
 
     func refresh() async {
         guard phase == .ready || phase == .removed, let device, !refreshing else { return }
+        refreshing = true; defer { refreshing = false }
         let store: SyncRemoteStore
         let b = box
         do {
             if activeKind == .mega, let mega { store = try await mega.pinned() } else if let r = remote { store = r } else { return }
-        } catch { fail(error); return }
-        refreshing = true; defer { refreshing = false }
+        } catch {
+            // A removed or re-paired device must not write its results, or its errors, into the store.
+            if self.device === device { fail(error) }
+            return
+        }
+        guard self.device === device else { return }
         do {
             let rec = SyncRecordingStore(remote: store)
-            if let s = try await device.readSnapshot(rec, nowMs: nowMs) {  // nil: the first snapshot is not there yet
+            let snap = try await device.readSnapshot(rec, nowMs: nowMs)  // nil: the first snapshot is not there yet
+            guard self.device === device else { return }
+            if let s = snap {
                 snapshot = s
                 Self.write(rec.fetched, "snapshot-cache.json")
             }
             phase = .ready
             var resend: [(text: String, projectId: String?, note: String?)] = []
             let replies = try await device.readReplies(store, requestIds: queued.filter(\.isPending).map(\.id), nowMs: nowMs)
+            guard self.device === device else { return }
             for i in queued.indices {
                 guard let r = replies[queued[i].id] else { continue }
                 switch r {
@@ -295,12 +307,16 @@ final class SyncStore: ObservableObject {
             lastError = nil
             var unsent: [String] = []
             for r in resend {
-                if !(await send(r.text, projectId: r.projectId, note: r.note)) { unsent.append(r.text) }
+                let sent = await send(r.text, projectId: r.projectId, note: r.note)
+                guard self.device === device else { return }
+                if !sent { unsent.append(r.text) }
             }
             if !unsent.isEmpty {
                 lastError = "\(unsent.count == 1 ? "A prompt" : "\(unsent.count) prompts") could not be sent again. Queue \(unsent.count == 1 ? "it" : "them") again: " + unsent.joined(separator: " · ")
             }
-        } catch { fail(error, box: b) }
+        } catch {
+            if self.device === device { fail(error, box: b) }
+        }
     }
 
     /// True when the prompt was queued. On false the caller keeps the text and `lastError` says why.
@@ -311,10 +327,14 @@ final class SyncStore: ObservableObject {
         let b = box
         do {
             let id = try await device.sendRequest(remote, text: text, nowMs: nowMs, projectId: projectId)
+            guard self.device === device else { return false }
             queued.append(Queued(id: id, text: text, issuedAtMs: nowMs, projectId: projectId, note: note))
             Self.write(queued, "queue.json"); lastError = nil
             return true
-        } catch { fail(error, box: b); return false }
+        } catch {
+            guard self.device === device else { return false }
+            fail(error, box: b); return false
+        }
     }
 
     static let olderDesktopNote = "This desktop is older \u{2014} the prompt went to the phone chat"
@@ -380,6 +400,8 @@ final class SyncStore: ObservableObject {
     }
 
     func removeFromPhone() async {
+        // A refresh still in flight must not save the removed device's state back to the Keychain.
+        device?.onStateChange = nil
         let (oldMega, oldBox) = (mega, box)
         mega = nil; box = nil; server = nil  // first: a refresh still in flight finds no current client to write back for
         await oldMega?.logout(); await oldBox?.revoke()
