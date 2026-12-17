@@ -90,8 +90,16 @@ test-desktop: test-desktop-node
 export DEVELOPER_DIR := $(shell env -u DEVELOPER_DIR xcode-select -p)
 export SDKROOT := $(shell DEVELOPER_DIR='$(shell env -u DEVELOPER_DIR xcode-select -p)' xcrun --sdk macosx --show-sdk-path)
 
-# Requires full Xcode — Command Line Tools alone lack the XCTest module.
+# Full Xcode has XCTest. The Command Line Tools have only Swift Testing, which is all the SharedProtocol suite uses.
 HAS_XCTEST := $(shell test -d "$(DEVELOPER_DIR)/Platforms/MacOSX.platform/Developer/Library/Frameworks/XCTest.framework" && echo 1)
+
+CLT_FRAMEWORKS := $(DEVELOPER_DIR)/Library/Developer/Frameworks
+HAS_CLT_TESTING := $(shell test -d "$(CLT_FRAMEWORKS)/Testing.framework" && echo 1)
+# Cross-import overlays are off because the Command Line Tools lack the _Testing_Foundation overlay module.
+CLT_TEST_FLAGS := --disable-xctest --enable-swift-testing \
+	-Xswiftc -F -Xswiftc "$(CLT_FRAMEWORKS)" -Xswiftc -Xfrontend -Xswiftc -disable-cross-import-overlays \
+	-Xlinker -F -Xlinker "$(CLT_FRAMEWORKS)" -Xlinker -rpath -Xlinker "$(CLT_FRAMEWORKS)" \
+	-Xlinker -rpath -Xlinker "$(DEVELOPER_DIR)/Library/Developer/usr/lib"
 
 # SharedProtocol wire-format tests (used by ios_app). The sync v1 vectors are shared: the Node reference
 # runner and the Swift suite both execute `devicePolicy` (stale_manifest + 90-day device lifetime), so a
@@ -103,8 +111,10 @@ test-shared-protocol:
 	cd ios_app/SharedProtocol && swift build
 ifeq ($(HAS_XCTEST),1)
 	cd ios_app/SharedProtocol && swift test
+else ifeq ($(HAS_CLT_TESTING),1)
+	cd ios_app/SharedProtocol && swift test $(CLT_TEST_FLAGS)
 else
-	@echo "⚠ Skipping SharedProtocol swift test — full Xcode required (XCTest not in $$(xcode-select -p))"
+	@echo "⚠ Skipping SharedProtocol swift test — neither XCTest nor Swift Testing found in $$(xcode-select -p)"
 endif
 
 # The iPhone app's own tests (composition root and event routing; needs an iOS Simulator runtime). The store and
