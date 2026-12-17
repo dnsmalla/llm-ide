@@ -65,12 +65,15 @@ export async function readCliStatus(client: CoreClient, provider: CliProvider): 
   }
 }
 
+/** The core allows a Homebrew install 10 minutes, then signs in; the page must outwait it. */
+export const CLI_SETUP_TIMEOUT_MS = 11 * 60_000;
+
 /**
  * Runs the setup; answers the new status and the one line to show (install result, then sign-in note). A Homebrew
  * install can take minutes; it keeps running on the core if the page closes, bounded by the core's own time limit.
  */
 export async function runCliSetup(client: CoreClient, provider: CliProvider): Promise<{ status: CliStatus | null; note: string | null }> {
-  const body = await call(client, "POST", "/auth/me/cli-setup", { provider });
+  const body = await call(client, "POST", "/auth/me/cli-setup", { provider }, undefined, undefined, CLI_SETUP_TIMEOUT_MS);
   if (!isRecord(body)) return { status: null, note: null };
   const install = isRecord(body.install) ? text(body.install.message) : null;
   const login = isRecord(body.cliLogin) ? text(body.cliLogin.message) : null;

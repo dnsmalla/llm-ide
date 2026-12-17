@@ -71,9 +71,10 @@ const SKILLS_INSTALL_TEXT: Readonly<Record<string, string>> = {
 
 export function settingsClientFrom(core: Pick<CoreClient, "requestRaw">): SettingsCoreClient {
   return {
-    async request(method, path, body, signal, headers): Promise<CoreResponse> {
+    async request(method, path, body, signal, headers, timeoutMs): Promise<CoreResponse> {
       try {
-        const r = await core.requestRaw(path, { method, body, signal, headers });
+        // Only set when a caller needs longer than the shell's default 30 s (a Homebrew install).
+        const r = await core.requestRaw(path, { method, body, signal, headers, ...(timeoutMs ? { timeoutMs } : {}) });
         return { status: r.status, body: r.body ?? null };
       } catch (e) {
         // The shell client clears the session itself on a 401 and throws; Settings wants the status.

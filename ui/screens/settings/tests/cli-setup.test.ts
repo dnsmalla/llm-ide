@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cliButton, decodeCliStatus, readCliStatus, runCliSetup } from "../cli-setup.ts";
+import { CLI_SETUP_TIMEOUT_MS, cliButton, decodeCliStatus, readCliStatus, runCliSetup } from "../cli-setup.ts";
 import { ApiError } from "../core-api.ts";
 
 const base = { tool: "glab", installed: true, signedIn: true, canInstall: true, installHint: "brew install glab", available: true };
@@ -39,4 +39,12 @@ test("runCliSetup joins the install and sign-in lines and never sends a token", 
   const out = await runCliSetup(c as never, "gitlab");
   assert.equal(out.note, "Installed glab with Homebrew. Also signed in glab for gitlab.com.");
   assert.deepEqual(c.calls[0].body, { provider: "gitlab" });
+});
+
+test("runCliSetup outwaits the core's 10-minute Homebrew install instead of the 30 s default", async () => {
+  const timeouts: (number | undefined)[] = [];
+  const c = { async request(_m: string, _p: string, _b?: unknown, _s?: AbortSignal, _h?: Record<string, string>, timeoutMs?: number) { timeouts.push(timeoutMs); return { status: 200, body: { status: base } }; } };
+  await runCliSetup(c as never, "gitlab");
+  assert.equal(timeouts[0], CLI_SETUP_TIMEOUT_MS);
+  assert.ok(CLI_SETUP_TIMEOUT_MS >= 10 * 60_000);
 });

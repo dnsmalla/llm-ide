@@ -34,6 +34,8 @@ export function CliSetupRow({ provider, hasToken, refreshKey }: {
       setNote(out.note);
     } catch (e) {
       setError(describeError(e));
+      // The core may still be installing, or may have finished, after a client-side failure: show what is true now.
+      void readCliStatus(client, provider).then((s) => { if (s) setStatus(s); }, () => {});
     } finally {
       setBusy(false);
     }
