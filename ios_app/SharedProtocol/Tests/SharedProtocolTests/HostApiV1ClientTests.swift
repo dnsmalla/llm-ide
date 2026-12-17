@@ -218,6 +218,21 @@ struct HostApiV1ClientTests {
         #expect(silent.sentCommands == ["host.hello"])
     }
 
+    @Test("a slow push outlives the normal timeout and the pings, and the connection stays up")
+    func slowPush() async throws {
+        happyHost()
+        let c = HostApiV1Client(config: .init(clientName: "iPhone", clientVersion: "2.0", helloTimeout: 0.2, requestTimeout: 0.1, pingInterval: 0.05),
+                                makeSocket: { [socket] in socket })
+        _ = await c.connect(.token(Self.token))
+        socket.reply = { _, _ in [] } // the host is busy with the push: nothing is answered, a ping included
+        let push = Task { try await c.send(.gitPush, HostApiGitPushRequest(projectId: "p1"), id: "c-push", as: HostApiGitPushResult.self) }
+        try await Task.sleep(nanoseconds: 500_000_000)
+        #expect(c.state == .connected)
+        #expect(!socket.sentCommands.contains("host.ping"), "no ping is queued behind the waiting push")
+        c.close()
+        _ = try? await push.value
+    }
+
     @Test("an answered request's timer never times out a later request that reuses its id")
     func reusedIdTimer() async throws {
         happyHost()

@@ -426,6 +426,8 @@ final class ConnectionService: ObservableObject {
     }
 
     private func probeConnection() {
+        // A push can run for a minute; a probe queued behind it would time out and close a healthy connection.
+        if (host as? HostApiV1Client)?.isWaitingForSlowCommand == true { return }
         pingProbe += 1
         let probe = pingProbe
         let generation = connectionGeneration

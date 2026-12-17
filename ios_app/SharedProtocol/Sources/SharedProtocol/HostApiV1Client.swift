@@ -116,7 +116,11 @@ public final class HostApiV1Client: HostConnection {
         }
         let value = try JSONDecoder().decode(HostApiJSONValue.self, from: payload)
         do {
-            return try await request(command, value, id: id, timeout: config.requestTimeout)
+            let timeout = Self.timeout(for: command, base: config.requestTimeout)
+            let slow = timeout > config.requestTimeout
+            if slow { slowRequests += 1 }
+            defer { if slow { slowRequests -= 1 } }
+            return try await request(command, value, id: id, timeout: timeout)
         } catch is Silence {
             // Spec "Wire envelope": only an idempotent command may be retried with the same id.
             throw HostApiRejection(replyTo: id, code: "host_unreachable", message: "The host did not answer in time.",
@@ -134,6 +138,20 @@ public final class HostApiV1Client: HostConnection {
     private nonisolated static func nanoseconds(_ seconds: TimeInterval, default fallback: TimeInterval) -> UInt64 {
         let s = seconds.isNaN || seconds < 0 ? fallback : min(seconds, 86_400)
         return UInt64(s * 1_000_000_000)
+    }
+
+    private var slowRequests = 0
+    /// True while a push or terminal command waits for its answer. The host answers one frame at a time, so a ping sent
+    /// now would queue behind it and say nothing about the connection.
+    public var isWaitingForSlowCommand: Bool { slowRequests > 0 }
+
+    /// These commands run longer on the host than an ordinary request, so their wait must allow for that.
+    private static func timeout(for command: HostApiCommand, base: TimeInterval) -> TimeInterval {
+        switch command {
+        case .gitPush: return max(base, 70)
+        case .terminalExec, .terminalShell: return max(base, 40)
+        default: return base
+        }
     }
 
     private func ready(_ hello: HostApiHostHelloResult, token: String?, _ gen: Int) -> ConnectOutcome {
@@ -217,6 +235,7 @@ public final class HostApiV1Client: HostConnection {
             while true {
                 try? await Task.sleep(nanoseconds: Self.nanoseconds(self?.config.pingInterval ?? 10, default: 10))
                 guard let self, gen == self.generation, !Task.isCancelled else { return }
+                if self.isWaitingForSlowCommand { continue } // that request has its own timeout
                 do { _ = try await self.request(.hostPing, HostApiHostPingRequest(), timeout: self.config.requestTimeout) }
                 catch is Silence { self.socketEnded(gen); return }
                 catch { /* a refusal still proves the host is alive */ }
