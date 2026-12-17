@@ -73,7 +73,7 @@ export function WorkspaceScreen({ ctx }: SectionProps) {
 
   return (
     <div className={`ws-root${mode !== "files" ? " ws-single" : ""}`}>
-      {mode === "changes" ? <Changes link={link} projectId={projectId} onClose={() => setMode("files")} onOpen={(file) => { setMode("files"); void openPath(file); }} /> : mode === "terminal" ? <Terminal link={link} projectId={projectId} onClose={() => setMode("files")} /> : <>
+      {mode === "changes" ? <Changes key={projectId} link={link} projectId={projectId} onClose={() => setMode("files")} onOpen={(file) => { setMode("files"); void openPath(file); }} /> : mode === "terminal" ? <Terminal link={link} projectId={projectId} onClose={() => setMode("files")} /> : <>
       <aside className="ws-files" aria-label="Project files">
         <header className="ws-files-head">
           <button type="button" className="ws-up" disabled={dir === ""} onClick={() => setDir(parentOf(dir))}>Up</button>
