@@ -31,6 +31,24 @@ test("--help explains the URL-first next steps without requiring root", { skip }
   assert.match(r.stdout, /hidden prompt/);
 });
 
+test("with no --bundle the highest version in a folder is chosen, not the last name, and never a -compat bundle", { skip }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "llmide-pick-"));
+  try {
+    writeFileSync(join(dir, "llmide-core-1.0.9-linux-x64.tar.gz"), "");
+    writeFileSync(join(dir, "llmide-core-1.0.10-linux-x64.tar.gz"), "");
+    writeFileSync(join(dir, "llmide-core-1.2.0-linux-x64-compat.tar.gz"), "");
+    // Extract the real function so the test follows the script, not a copy of it.
+    const fnText = read("install-hub.sh").match(/^pick_bundle\(\) \{[\s\S]*?^\}/m)[0];
+    const r = spawnSync("sh", ["-c", fnText + '\npick_bundle "$1"', "sh", dir], { encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(r.stdout.trim().endsWith("llmide-core-1.0.10-linux-x64.tar.gz"), r.stdout);
+    // The script must print the chosen bundle, so the operator sees which one was picked.
+    assert.ok(read("install-hub.sh").includes(`printf 'Using bundle: %s\\n' "$BUNDLE"`));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("--dry-run prints the plan, never the model key, and rejects a key in argv", { skip }, () => {
   const dir = mkdtempSync(join(tmpdir(), "llmide-install-"));
   try {

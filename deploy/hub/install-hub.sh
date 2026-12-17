@@ -88,15 +88,26 @@ case "$DOMAIN" in
   *[0-9].[0-9]*) die "enter a DNS name, not an IP address" ;;
 esac
 
-# Auto-detect a staged bundle next to this script or in the desktop's staging folders. The last match wins,
-# so desktop/hub-dist (the default output) beats the legacy desktop/dist/hub.
+# pick_bundle <dir>: print the highest-version plain bundle in <dir>, or nothing.
+# -compat bundles are for servers with an old glibc: pass one with --bundle.
+# sort -V orders by version number, so 1.0.10 beats 1.0.9 (plain name order does not).
+pick_bundle() {
+  for f in "$1"/llmide-core-*-linux-x64.tar.gz; do
+    [ -f "$f" ] && printf '%s\n' "$f"
+  done | sort -V | tail -n 1
+}
+
+# Auto-detect a staged bundle next to this script or in the desktop's staging folders. The last folder
+# with a match wins, so desktop/hub-dist (the default output) beats the legacy desktop/dist/hub.
 if [ -z "$BUNDLE" ]; then
-  for f in "$SCRIPT_DIR"/llmide-core-*-linux-x64.tar.gz "$SCRIPT_DIR"/../../desktop/dist/hub/llmide-core-*-linux-x64.tar.gz "$SCRIPT_DIR"/../../desktop/hub-dist/llmide-core-*-linux-x64.tar.gz; do
-    [ -f "$f" ] && BUNDLE=$f
+  for d in "$SCRIPT_DIR" "$SCRIPT_DIR/../../desktop/dist/hub" "$SCRIPT_DIR/../../desktop/hub-dist"; do
+    found=$(pick_bundle "$d")
+    [ -n "$found" ] && BUNDLE=$found
   done
 fi
 [ -n "$BUNDLE" ] || die "no hub bundle found. Build one with: node desktop/scripts/stage-hub-core.mjs, or pass --bundle <path>"
 [ -f "$BUNDLE" ] || die "the bundle does not exist: $BUNDLE"
+printf 'Using bundle: %s\n' "$BUNDLE"
 
 if [ -z "$VERSION" ]; then
   VERSION=$(basename "$BUNDLE" | sed -n 's/^llmide-core-\([0-9][0-9.]*\)-linux-x64\.tar\.gz$/\1/p')
