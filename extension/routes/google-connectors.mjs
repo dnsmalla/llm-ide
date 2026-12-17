@@ -189,8 +189,9 @@ export async function handleGoogleRoutes(req, res, { userId, url }) {
     if (b.options == null || typeof b.options !== 'object' || Array.isArray(b.options)) return fail(res, 400, 'VALIDATION_FAILED', 'options must be an object');
     const acct = account(res, userId, b.accountId, b.product); if (!acct) return true;
     const norm = b.product === 'gmail' ? normalizeGmailOptions(b.options) : b.product === 'gcal' ? normalizeCalendarOptions(b.options) : normalizeDriveOptions(b.options);
-    const enabled = b.options.enabled !== false;
     const cur = getSyncState(userId, b.product, b.accountId);
+    // A client that predates the switch sends no `enabled`: keep the stored choice instead of turning the product back on.
+    const enabled = 'enabled' in b.options ? b.options.enabled !== false : isEnabled(cur.options);
     // A changed selection restarts that connector's cursor: a new label set or calendar list is a new query.
     const changed = JSON.stringify(norm) !== JSON.stringify(b.product === 'gmail' ? normalizeGmailOptions(cur.options) : b.product === 'gcal' ? normalizeCalendarOptions(cur.options) : normalizeDriveOptions(cur.options));
     patchSyncState(userId, b.product, b.accountId, { options: { ...norm, enabled }, ...(changed && b.product === 'gmail' ? { cursor: null, pendingCursor: null } : {}) });

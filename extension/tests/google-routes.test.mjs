@@ -219,6 +219,19 @@ test('gmail: fetch returns notes and a batch; the cursor moves only after seen (
   assert.equal((await call(u, 'POST', '/kb/google/gmail/fetch', {}, { label: 'no-account' })).status, 400);
 });
 
+test('options saved without `enabled` keep a product that was switched off switched off', async () => {
+  const u = mkUser();
+  const { accountId } = await connect(u, ['gmail']);
+  const off = await call(u, 'POST', '/kb/google/options', { accountId, product: 'gmail', options: { enabled: false } }, { record: false });
+  assert.equal(off.json.options.enabled, false);
+  const noKey = await call(u, 'POST', '/kb/google/options', { accountId, product: 'gmail', options: { labels: ['INBOX'] } }, { record: false });
+  assert.equal(noKey.json.options.enabled, false, 'an old client that omits `enabled` must not turn it back on');
+  const read = (await call(u, 'GET', '/kb/google/accounts', undefined, { record: false })).json.accounts[0];
+  assert.equal(read.connectors.gmail.options.enabled, false);
+  const on = await call(u, 'POST', '/kb/google/options', { accountId, product: 'gmail', options: { enabled: true } }, { record: false });
+  assert.equal(on.json.options.enabled, true);
+});
+
 test('calendar and drive sync routes, pickers, and options persist; sync state and status update', async () => {
   const u = mkUser();
   const t = makeTransport();
