@@ -141,3 +141,14 @@ No extension route, core API, task registry or schema change is needed. `askAgen
 | Bundle size/perf from Three.js | Lazy office chunk; Three.js is already a desktop dependency; one scene only |
 | Office Q&A blurs into the saved meeting record | Office conversations are component state only; no Library save in this version |
 | 3D scene becomes ornamental and inaccessible | The roster and all actions work without the canvas; manual keyboard/reduced-motion checks |
+
+## Revision 2026-12-19: full-bleed command room
+
+After using the first version, the user asked for the AI Office to be a full-bleed 3D room with no persistent right inspector, bottom roster or page header. This supersedes the earlier panel layout while keeping the shared roster, Ask path and meeting handoff:
+
+- The 3D command room fills the AI Office content area. The Duet tab rail and app toolbar remain; only a compact floating Agents button sits over the scene.
+- The wall screens carry the overview: project, workstations occupied out of eight, available/answering/error counts, the complete up-to-eight roster with real statuses, and the selected agent's focus, skill and status.
+- Selecting a workstation opens an on-demand glass agent dialog with its profile, Ask conversation, Edit/Remove and Open/Start meeting. The Agents button opens the accessible roster dialog for Select/Edit/Remove/Add and meeting actions. Empty seats still open Add agent.
+- The scene is a round command table with eight workstations, real-data canvas dashboards, a dark neon theme for dark/midnight and a daylight theme for light. It observes `data-theme` while mounted.
+- WebGL failure shows the accessible roster as a full-screen fallback. Overlays are app-level modals (fixed backdrop, focus trap/restore); Add/Edit close lower overlays before opening the shared AgentDialog.
+- The accessible roster, dialog focus, completed-answer announcements, reduced motion, context-loss handling and the existing meeting/voice handoff remain requirements.

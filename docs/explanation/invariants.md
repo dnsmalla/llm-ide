@@ -1060,7 +1060,8 @@ The desktop installs, starts and forwards to the core on a Linux server reached 
 ### ✅ MUST preserve
 
 - **AI Office has no second agent store or model path.** It reads and writes the same per-project `MeetingAgents` as Agent meeting, asks through `askAgent`, and starts the existing meeting; the 3D scene is a view over the shared roster.
-- **Every AI Office action has a non-WebGL roster path.** The 3D canvas may fail or be unavailable; selecting, adding/editing and asking an agent remain reachable from the accessible roster.
+- **Every AI Office action has a non-WebGL roster path.** The 3D canvas may fail or be unavailable; selecting, adding/editing and asking an agent remain reachable from the accessible Agents dialog or the full-screen fallback roster.
+- **The full-bleed AI Office keeps its overview on the wall screens and its controls on demand.** Do not reintroduce a persistent bottom roster or right inspector; the Duet rail and app toolbar are the persistent navigation. The wall screens draw only real project, roster, status and selected-agent facts.
 
 ## Controller (`ui/screens/controller/`)
 
