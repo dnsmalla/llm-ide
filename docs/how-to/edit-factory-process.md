@@ -27,6 +27,8 @@ Set up → Plan → Implement → Structure verify → Verify → Test gaps → 
 - **Structure verify** checks the code without running it: `npm run lint` when `package.json` has a lint script, else
   `npx tsc --noEmit` when there is a `tsconfig.json`, else `ruff check .` when Ruff is configured. It blocks the run.
   When nothing is detected it stays off; give it a `command` (or keep `"auto"` and add a lint script) to turn it on.
+  When the project already fails it before the run, its findings are counted and left alone: nothing is auto-fixed or handed to
+  the agent, and the step fails only on a finding the run adds. The run card says how many old findings there are.
 - **Test gaps** adds tests for behaviour the run changed and has none; **Doc review** updates the documentation of that
   behaviour. Both are advisory: a failure is reported and the MR still opens.
 - Implement and Test gaps (`skills/test-gap-writer`) may write test files; every other step that writes a test or

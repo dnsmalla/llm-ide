@@ -204,7 +204,9 @@ before every review and comes back only when that review asks for changes, so fi
 The Plan step is not run again, and the fix round is told to do only those tasks, not the whole plan. The number of
 rounds is up to 3 for every code-writing loop (a lower iteration setting lowers it), except a Test loop step, which
 gets two: one round and one fix round (see "The test step plan"). The same failure twice in a row
-stops the run early. So does a fix round that changed no file while the tests still fail; the summary
+stops the run early. A lint that already fails before the change is the project's, not the run's: it is never auto-fixed or
+handed to the agent, and fails a later round only on a finding the run added. In a Factory with a Review step,
+Implement gets no AI review of its own; the final Review's findings go back through the plan. So does a fix round that changed no file while the tests still fail; the summary
 then carries the agent's reason. After the last round, or on a cost or time limit, the run stops (`stopped.limit`) with a warning and
 **no MR**: a failed run never opens a labelled draft any more (tests, Review gate, `check` mode, cost/time). Only a
 passed run ships (auto) or is held for you (human). In auto mode no click is needed until that final warning; the safety
