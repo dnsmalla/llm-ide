@@ -154,6 +154,9 @@ async function dispatchGithub(userId, { plan, tasks, repo, token, labels = [] })
       // The issue exists from here on: a local failure below must keep the claims (a retry would file a duplicate).
       posted = true;
       const issue = await r.json().catch(() => ({}));
+      // Record before the link check: the issue exists, so the shared claim must become filed even without a link.
+      try { recordMeetingPlanIssue(userId, 'github', repo, plan.id, task.id, issue.number ?? null, issue.html_url ?? null); }
+      catch (mappingErr) { log.warn('dispatch_issue_mapping_failed', { taskId: task.id, error: mappingErr?.message }); }
       // Without the link the task would be marked dispatched with no way to find the issue: treat it as unrecorded.
       if (!issue.html_url) throw new Error('GitHub response had no html_url');
       const dispatched = {
@@ -163,8 +166,6 @@ async function dispatchGithub(userId, { plan, tasks, repo, token, labels = [] })
         state: issue.state,
         dispatchedAt: new Date().toISOString(),
       };
-      try { recordMeetingPlanIssue(userId, 'github', repo, plan.id, task.id, issue.number, issue.html_url); }
-      catch (mappingErr) { log.warn('dispatch_issue_mapping_failed', { taskId: task.id, error: mappingErr?.message }); }
       return finishDispatch(userId, task, dispatched);
     } catch (err) {
       if (posted) {
