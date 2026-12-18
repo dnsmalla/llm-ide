@@ -203,10 +203,12 @@ test("a provider that says the head moved is HEAD_CHANGED; one that says it is n
     assert.equal(blocked.raw.includes("Required status check"), false, "the provider's own text is never passed through");
     fakeProvider({ provider: "gitlab", merge: () => json(406, { message: "Branch cannot be merged" }) });
     assert.equal((await call(u, { url: GL_URL, sha: HEAD })).body.error.code, "NOT_MERGEABLE");
+    fakeProvider({ provider: "gitlab", merge: () => json(422, { message: "Branch cannot be merged" }) });
+    assert.equal((await call(u, { url: GL_URL, sha: HEAD })).body.error.code, "NOT_MERGEABLE", "GitLab 422 is a merge that failed, e.g. on a conflict");
     fakeProvider({ merge: () => json(500, {}) });
     const down = await call(u, { url: GH_URL, sha: HEAD });
     assert.equal(down.status, 502);
-    assert.deepEqual(auditRows(u).map((a) => a.outcome), ["failure", "failure", "failure", "failure"]);
+    assert.deepEqual(auditRows(u).map((a) => a.outcome), ["failure", "failure", "failure", "failure", "failure"]);
   } finally { _setPinnedFetchForTests(null); }
 });
 

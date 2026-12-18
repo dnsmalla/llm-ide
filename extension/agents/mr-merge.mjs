@@ -72,6 +72,7 @@ export async function mergeMr({ provider, repo, number, sha, token }) {
   } catch { return unreachable(provider); }
   if (r.ok) return { ok: true };
   if (r.status === 409) return { ok: false, status: 409, code: 'HEAD_CHANGED', message: 'The MR changed after you approved it; run the merge again.' };
-  if (r.status === 405 || r.status === 406) return { ok: false, status: 409, code: 'NOT_MERGEABLE', message: 'The provider says this MR cannot be merged yet (a required check or review is missing, or it has conflicts).' };
+  // GitLab answers 422 "Branch cannot be merged" when the merge itself fails (e.g. a conflict).
+  if (r.status === 405 || r.status === 406 || (provider === 'gitlab' && r.status === 422)) return { ok: false, status: 409, code: 'NOT_MERGEABLE', message: 'The provider says this MR cannot be merged yet (a required check or review is missing, or it has conflicts).' };
   return refusal(provider, r.status);
 }
