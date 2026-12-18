@@ -56,7 +56,7 @@ test("a queued managed run becoming active closes an auto-opened past run", () =
 test("the first load and a programmatic loop choice open the selected loop's latest run", () => {
   const start = screen.indexOf("const loopLogSeenRef");
   assert.notEqual(start, -1, "the Loop page applies the selected log");
-  const end = screen.indexOf("}, [runsLoaded, selectedLoopId, runs, managedActive]);", start);
+  const end = screen.indexOf("}, [runsLoaded, selectedLoopId, runs, managedActive, openRun]);", start);
   assert.notEqual(end, -1, "the selection effect closes");
   const body = screen.slice(start, end);
   assert.match(body, /loopLogSeenRef\.current === selectedLoopId/);
