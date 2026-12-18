@@ -62,4 +62,5 @@ test("the first load and a programmatic loop choice open the selected loop's lat
   assert.match(body, /loopLogSeenRef\.current === selectedLoopId/);
   assert.match(body, /const latest = runs\.find\(\(r\) => r\.loopId === selectedLoopId\)/);
   assert.match(body, /void openRun\(latest\)/);
+  assert.doesNotMatch(body, /setNotice\(null\)/, "a programmatic selection keeps its own page notice");
 });

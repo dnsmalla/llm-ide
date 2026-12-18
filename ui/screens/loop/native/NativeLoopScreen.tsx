@@ -431,10 +431,8 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
     if (!runsLoaded) return;
     if (selectedLoopId === null) { loopLogSeenRef.current = null; return; }
     if (loopLogSeenRef.current === selectedLoopId) return;
-    const first = loopLogSeenRef.current === null;
     loopLogSeenRef.current = selectedLoopId;
     if (runningRef.current || runningStageRef.current || startingRef.current || startGateRef.current.held || managedActive !== null) return;
-    if (!first) setNotice(null);
     setRunLog([]);
     const latest = runs.find((r) => r.loopId === selectedLoopId);
     if (latest) { void openRun(latest); return; }
