@@ -54,6 +54,12 @@ export function fileOpRefusal(toolName, input, root, writeRefusal) {
 /** Without GIT_*: an inherited GIT_DIR would ask another repository whether it holds the file. */
 const gitEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
 
+/** True when git holds `rel` in HEAD, so a removal can be restored by `git checkout`. */
+function inHead(real, rel) {
+  try { execFileSync('git', ['cat-file', '-e', `HEAD:${rel}`], { cwd: real, stdio: 'ignore', timeout: 10_000, env: gitEnv() }); return true; }
+  catch { return false; }
+}
+
 /** The file to remove: a plain file reached through no link, so what git holds and what is removed are the same. */
 function removable(root, p, created) {
   const real = fs.realpathSync.native(root);
@@ -64,10 +70,7 @@ function removable(root, p, created) {
   if (!stat.isFile()) throw new Error(`${p} is not a plain file; only single files can be deleted or moved`);
   // Also catches another spelling of the name on a case-insensitive disk: git would not know it.
   if (fs.realpathSync.native(abs) !== abs) throw new Error(`${p} is reached through a link or another spelling; use the file's own path`);
-  if (!created.has(rel)) {
-    try { execFileSync('git', ['cat-file', '-e', `HEAD:${rel}`], { cwd: real, stdio: 'ignore', timeout: 10_000, env: gitEnv() }); }
-    catch { throw new Error(`${p} is not in git, so it could not be restored; it was left in place`); }
-  }
+  if (!created.has(rel) && !inHead(real, rel)) throw new Error(`${p} is not in git, so it could not be restored; it was left in place`);
   return { abs, rel, real };
 }
 
@@ -92,8 +95,8 @@ export function runFileOp(toolName, input, root, { changed, created }) {
     fs.mkdirSync(path.dirname(to.abs), { recursive: true });
     fs.renameSync(from.abs, to.abs); // keeps the content and the executable bit
   } else fs.unlinkSync(from.abs);
-  // A file this step wrote and removed again leaves no change behind.
-  if (created.delete(from.rel)) changed.delete(from.rel);
+  // A file this step wrote and removed again leaves no change behind, unless git holds it (its removal is still a change).
+  if (created.delete(from.rel) && !inHead(from.real, from.rel)) changed.delete(from.rel);
   else changed.add(from.rel);
   if (!to) return `Deleted ${from.rel}.`;
   changed.add(to.rel);

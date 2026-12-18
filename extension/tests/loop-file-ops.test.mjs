@@ -156,3 +156,24 @@ test('the SDK engine mounts them for Implement only, and reports the changes', a
   const review = await mountedIn({ skills: ['skills/factory-review'], denyWrite: null, writeScope: '.factory' });
   assert.ok(!review.names.includes('delete-file'), review.names.join());
 });
+
+test('a tracked file written again by this step stays a change when it is removed again or moved', () => {
+  const root = worktree();
+  const sets = { changed: new Set(), created: new Set() };
+  runFileOp(DEL, { file_path: 'keep.txt' }, root, sets);
+  // The Write step: the caller adds the path to both sets because it was absent.
+  fs.writeFileSync(path.join(root, 'keep.txt'), 'again\n');
+  sets.changed.add('keep.txt');
+  sets.created.add('keep.txt');
+  runFileOp(DEL, { file_path: 'keep.txt' }, root, sets);
+  assert.ok(sets.changed.has('keep.txt'), 'git holds keep.txt, so its removal is a change');
+  fs.writeFileSync(path.join(root, 'keep.txt'), 'again\n');
+  sets.changed.add('keep.txt');
+  sets.created.add('keep.txt');
+  runFileOp(MOVE, { from: 'keep.txt', to: 'moved/k.txt' }, root, sets);
+  assert.ok(sets.changed.has('keep.txt'), 'the old path is still a change');
+  assert.ok(sets.changed.has('moved/k.txt'));
+  git(root, 'checkout', '--', '.');
+  git(root, 'clean', '-fdq');
+  assert.equal(fs.readFileSync(path.join(root, 'keep.txt'), 'utf8'), FILES['keep.txt'], 'git restores it');
+});
