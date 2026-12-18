@@ -41,6 +41,8 @@ let installed = false;
 
 /** Each live Factory run's issue trail (null when its item is not a hosted issue), so comments land in order. */
 const trails = new Map<string, IssueTrail | null>();
+// shortcut: kept in memory, so a restart between a posted comment and a failed close posts it once more; move it into the run record if that matters
+const noChangeCommented = new Set<string>();
 
 /** Comments and new issues go through the core; Settings → Repositories decides what is allowed. */
 const trailDeps: TrailDeps = {
@@ -163,10 +165,11 @@ export function installRunManagerHost(): void {
     subscribeProject: (listener) => projectStore.subscribe(listener),
     // Plan found nothing to do: comment its finding on the issue and close it (Settings decides whether closing is allowed).
     // done: the comment landed and, when closing is allowed, the close did too (a non-issue item has nothing to do).
-    closeNoChange: async ({ item, finding }) => {
+    closeNoChange: async ({ runId, item, finding }) => {
       const target = issueTarget(item);
       if (!target) return { line: "", done: true };
-      const r = await closeNoChangeIssue(trailDeps, target, finding);
+      const r = await closeNoChangeIssue(trailDeps, target, finding, { commented: noChangeCommented.has(runId) });
+      if (r.commented) noChangeCommented.add(runId);
       return { line: r.line, done: r.commented && (r.closed || !trailDeps.allowed(target.provider, "closeIssue")) };
     },
     autoShip: shipFinishedRun,
