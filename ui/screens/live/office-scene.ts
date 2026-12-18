@@ -77,6 +77,8 @@ interface OrbitControlsLike {
   minAzimuthAngle: number;
   maxAzimuthAngle: number;
   update(): void;
+  addEventListener(type: "change", listener: () => void): void;
+  removeEventListener(type: "change", listener: () => void): void;
   dispose(): void;
 }
 type OrbitControlsConstructor = new (camera: PerspectiveCameraLike, domElement: HTMLCanvasElement) => OrbitControlsLike;
@@ -139,6 +141,22 @@ export function webglAvailable(canvas: Pick<HTMLCanvasElement, "getContext">): b
   try {
     const context = canvas.getContext("webgl2") ?? canvas.getContext("webgl");
     return context !== null && context !== undefined;
+  } catch {
+    return false;
+  }
+}
+
+type MotionQuery = (query: string) => { matches: boolean } | null | undefined;
+
+/** Whether the OS asks for less motion. The injected matcher keeps this testable under Node. */
+export function prefersReducedMotion(
+  match: MotionQuery | undefined = typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? (query) => window.matchMedia(query)
+    : undefined,
+): boolean {
+  if (!match) return false;
+  try {
+    return match("(prefers-reduced-motion: reduce)")?.matches === true;
   } catch {
     return false;
   }
@@ -290,6 +308,7 @@ export function createOfficeScene(
   if (typeof window === "undefined" || typeof document === "undefined" || !document.body) return null;
   const THREE = threeModule;
   const OrbitControls = orbitControlsClass;
+  const reduceMotion = prefersReducedMotion();
 
   let renderer: WebGLRendererLike;
   try {
@@ -307,7 +326,8 @@ export function createOfficeScene(
   const controls = new OrbitControls(camera, canvas);
   controls.target.set(CAMERA.targetX, CAMERA.targetY, CAMERA.targetZ);
   controls.enablePan = false;
-  controls.enableDamping = true;
+  // Reduced motion: no camera easing and no idle loop; the scene redraws on state/control changes.
+  controls.enableDamping = !reduceMotion;
   controls.dampingFactor = 0.08;
   controls.rotateSpeed = 0.55;
   controls.zoomSpeed = 0.7;
@@ -613,6 +633,7 @@ export function createOfficeScene(
     if (previous >= 0) refreshDesk(slots[previous]);
     if (index >= 0) refreshDesk(slots[index]);
     canvas.style.cursor = index >= 0 ? "pointer" : previousCursor;
+    if (reduceMotion) draw();
   }
 
   function onPointerMove(event: PointerEvent): void {
@@ -687,18 +708,29 @@ export function createOfficeScene(
     }
   }
 
+  function draw(): void {
+    if (disposed || contextLost || !visible || document.hidden) return;
+    if (!reduceMotion) animateAnswering(performance.now());
+    renderer.render(scene, camera);
+    updateLabels();
+  }
+
   function tick(): void {
     frame = 0;
     if (disposed || contextLost || !visible || document.hidden) return;
     controls.update();
-    animateAnswering(performance.now());
-    renderer.render(scene, camera);
-    updateLabels();
+    draw();
     frame = requestAnimationFrame(tick);
   }
 
   function start(): void {
-    if (disposed || contextLost || !visible || document.hidden || frame !== 0) return;
+    if (disposed || contextLost || !visible || document.hidden) return;
+    if (reduceMotion) {
+      // No idle loop: controls, hover, state and resize each render the current frame.
+      draw();
+      return;
+    }
+    if (frame !== 0) return;
     frame = requestAnimationFrame(tick);
   }
 
@@ -718,6 +750,7 @@ export function createOfficeScene(
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
+    if (reduceMotion) draw();
   }
 
   function update(next: OfficeSceneState): void {
@@ -734,6 +767,17 @@ export function createOfficeScene(
     }
     updateLabels();
     start();
+  }
+
+  function onControlsChange(): void {
+    if (!reduceMotion) return;
+    draw();
+  }
+
+  function onScroll(): void {
+    // No loop under reduced motion means labels must follow the canvas while a parent scrolls.
+    if (!reduceMotion || disposed) return;
+    updateLabels();
   }
 
   function onVisibilityChange(): void {
@@ -767,6 +811,8 @@ export function createOfficeScene(
   canvas.addEventListener("pointerleave", onPointerLeave);
   canvas.addEventListener("webglcontextlost", onContextLost);
   canvas.addEventListener("webglcontextrestored", onContextRestored);
+  controls.addEventListener("change", onControlsChange);
+  document.addEventListener("scroll", onScroll, true);
   document.addEventListener("visibilitychange", onVisibilityChange);
   window.addEventListener("resize", resize);
 
@@ -807,6 +853,8 @@ export function createOfficeScene(
     canvas.removeEventListener("pointerleave", onPointerLeave);
     canvas.removeEventListener("webglcontextlost", onContextLost);
     canvas.removeEventListener("webglcontextrestored", onContextRestored);
+    controls.removeEventListener("change", onControlsChange);
+    document.removeEventListener("scroll", onScroll, true);
     canvas.style.cursor = previousCursor;
     controls.dispose();
     const geometries = new Set<BufferGeometryLike>();
