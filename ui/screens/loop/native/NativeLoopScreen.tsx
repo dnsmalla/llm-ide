@@ -667,6 +667,17 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
     setPicking(false);
     setSelectedLoopId(l.id);
     setSelectedStageId(l.config.stages[0]?.id ?? null);
+    // The live log and notice belong to the run just left. While a run is starting or running they stay visible; otherwise
+    // show this loop's latest run (or the empty log), never the previous loop's result.
+    if (runningRef.current || runningStageRef.current || startingRef.current || startGateRef.current.held || managedActive !== null) return;
+    setNotice(null);
+    setRunLog([]);
+    const latest = runs.find((r) => r.loopId === l.id);
+    if (latest) { void openRun(latest); return; }
+    openSeq.current += 1;
+    setSelectedRun(null);
+    setRunRecord(null);
+    setRunRecordLoaded(false);
   };
 
   const patchLoop = (fn: (l: LoopDefinition) => void) => {
