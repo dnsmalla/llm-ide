@@ -1055,6 +1055,13 @@ The desktop installs, starts and forwards to the core on a Linux server reached 
 - Put a Loop project rule in the host or the helper alone; it belongs in `workspace-core/src/loops/`.
 - Merge `joinRel` and `joinAbs`: one is root-relative (`""` is the root), the other absolute (`/` is the root).
 
+## AI Office and Agent meeting (`ui/screens/live/`, `ui/screens/meeting/`)
+
+### ✅ MUST preserve
+
+- **AI Office has no second agent store or model path.** It reads and writes the same per-project `MeetingAgents` as Agent meeting, asks through `askAgent`, and starts the existing meeting; the 3D scene is a view over the shared roster.
+- **Every AI Office action has a non-WebGL roster path.** The 3D canvas may fail or be unavailable; selecting, adding/editing and asking an agent remain reachable from the accessible roster.
+
 ## Controller (`ui/screens/controller/`)
 
 The Controller turns one goal into a model-written plan and runs it with no person in the loop, so the rules below are the only check between a model's plan and the app's data. The engine lives in `ui/screens/controller/engine/`; the guards in `ui/screens/controller/tests/`.
