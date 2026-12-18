@@ -209,3 +209,34 @@ test("a provider that says the head moved is HEAD_CHANGED; one that says it is n
     assert.deepEqual(auditRows(u).map((a) => a.outcome), ["failure", "failure", "failure", "failure"]);
   } finally { _setPinnedFetchForTests(null); }
 });
+
+test("preview reads the MR and merges nothing: the approval's facts, no sha needed, a draft or closed MR is reported not refused", async () => {
+  reset();
+  const u = user("preview");
+  seed(u);
+  try {
+    const seen = fakeProvider({ state: { draft: true, title: "Add thing" } });
+    const r = await call(u, { url: GH_URL, preview: true });
+    assert.equal(r.status, 200, r.raw);
+    assert.deepEqual(r.body, { open: true, draft: true, head: HEAD, title: "Add thing", source: "factory/r1", target: "main" });
+    assert.deepEqual(seen.map((c) => c.method), ["GET"], "a preview never merges");
+    const closed = fakeProvider({ provider: "gitlab", state: { state: "merged" } });
+    const g = await call(u, { url: GL_URL, preview: true });
+    assert.equal(g.body.open, false);
+    assert.deepEqual(closed.map((c) => c.method), ["GET"]);
+    assert.deepEqual(auditRows(u).map((a) => [a.action, a.outcome]), [["loop.merge", "success"], ["loop.merge", "success"]]);
+  } finally { _setPinnedFetchForTests(null); }
+});
+
+test("preview keeps every gate: host proof, a valid URL, and a repository on the board", async () => {
+  reset();
+  const u = user("previewgates");
+  seed(u);
+  const seen = fakeProvider();
+  try {
+    assert.equal((await call(u, { url: GH_URL, preview: true }, { proof: null })).body.error.code, "HOST_PROOF_REQUIRED");
+    assert.equal((await call(u, { url: "https://github.com/o/r/issues/5", preview: true })).body.error.code, "VALIDATION_FAILED");
+    assert.equal((await call(u, { url: "https://github.com/x/y/pull/5", preview: true })).body.error.code, "REPO_NOT_ALLOWED");
+    assert.equal(seen.length, 0);
+  } finally { _setPinnedFetchForTests(null); }
+});

@@ -1,6 +1,8 @@
 // POST /kb/loop/merge { url, sha, projectId? } — the Controller's merge (feature auto_tasks, like /kb/loop/ship). Desktop only
 // (bus host proof): the vaulted provider token is used. The MR must be open and not a draft, its repository must already be
 // on the caller's Issues board, and its head commit must equal `sha`, the commit a person approved on the Controller screen.
+// { url, preview: true } reads the MR and merges nothing: it answers the facts the approval shows (open, draft, head, title,
+// source, target), through the same gates.
 // Only the Controller calls this (ui/screens/controller/tests/merge-only-controller.test.mjs). Audit rows carry the action,
 // repo/number and outcome, never a token.
 import * as kb from '../kb/db.mjs';
@@ -37,7 +39,8 @@ export async function handleLoopMergeRoutes(req, res, { userId } = {}) {
   }
   const target = typeof raw?.url === 'string' && raw.url.length <= MAX_URL ? parseMrUrl(raw.url) : null;
   if (!target) return fail(res, 400, 'VALIDATION_FAILED', 'url must be a github.com pull request or gitlab.com merge request URL');
-  if (typeof raw.sha !== 'string' || !SHA_RE.test(raw.sha)) return fail(res, 400, 'VALIDATION_FAILED', 'sha must be the 40-character head commit of the MR');
+  const preview = raw.preview === true;
+  if (!preview && (typeof raw.sha !== 'string' || !SHA_RE.test(raw.sha))) return fail(res, 400, 'VALIDATION_FAILED', 'sha must be the 40-character head commit of the MR');
   const { provider, repo, number } = target;
   const resource = `${provider}:${repo}#${number}`;
   if (!repoOnBoard(userId, provider, repo)) {
@@ -49,6 +52,11 @@ export async function handleLoopMergeRoutes(req, res, { userId } = {}) {
   const refuse = (status, code, message) => { audit('failure', resource, { status, code }); return fail(res, status, code, message); };
   const read = await readMr({ provider, repo, number, token });
   if (!read.ok) return refuse(read.status, read.code, read.message);
+  if (preview) {
+    audit('success', resource, { preview: true });
+    sendJSON(res, 200, read.mr);
+    return true;
+  }
   if (!read.mr.open) return refuse(400, 'NOT_OPEN', 'This MR is already closed or merged.');
   if (read.mr.draft) return refuse(400, 'DRAFT', 'This MR is still a draft. Review it, mark it ready for review, then run the merge again.');
   if (read.mr.head !== raw.sha) return refuse(409, 'HEAD_CHANGED', 'The MR changed after you approved it; run the merge again.');

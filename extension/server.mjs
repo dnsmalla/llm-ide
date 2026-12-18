@@ -610,7 +610,8 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //   v189 — POST /kb/loop/merge { url, sha, projectId? }: the Controller's merge of a github.com PR or gitlab.com MR whose
 //          repository is on the Issues board, at the head commit `sha` a person approved. Desktop only (host proof); 200
 //          { merged: true }, or 400 VALIDATION_FAILED / NOT_OPEN / DRAFT, 403 REPO_NOT_ALLOWED, 409 HEAD_CHANGED /
-//          NOT_MERGEABLE, 502. Part of the auto_tasks feature.
+//          NOT_MERGEABLE, 502. { url, preview: true } reads the MR and merges nothing: 200 { open, draft, head, title, source,
+//          target } (the facts the approval shows). Part of the auto_tasks feature.
 const SERVER_API_VERSION = 189;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
