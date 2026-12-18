@@ -572,6 +572,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   }, []);
   useEffect(() => {
     if (requestedLoopId === null || !store?.loops.some((l) => l.id === requestedLoopId)) return;
+    setNotice(null);
     setSelectedLoopId(requestedLoopId);
     setRequestedLoopId(null);
   }, [store, requestedLoopId]);

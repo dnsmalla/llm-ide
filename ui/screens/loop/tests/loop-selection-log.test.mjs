@@ -72,3 +72,12 @@ test("the live-log Copy/Clear controls are not shown for a past run", () => {
   const header = screen.slice(start, end);
   assert.match(header, /\{selectedRun === null \? <>[\s\S]*?Copy<\/button>[\s\S]*?Clear<\/button><\/> : null\}/);
 });
+
+test("the Controller loop jump clears the stale run notice", () => {
+  const start = screen.indexOf("if (requestedLoopId === null");
+  assert.notEqual(start, -1, "the Loop page handles requested loops");
+  const end = screen.indexOf("}, [store, requestedLoopId]);", start);
+  assert.notEqual(end, -1, "the requested-loop effect closes");
+  const body = screen.slice(start, end);
+  assert.match(body, /setNotice\(null\)/);
+});
