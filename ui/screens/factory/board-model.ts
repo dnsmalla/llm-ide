@@ -83,7 +83,7 @@ export function actionsFor(column: Column, note: string | null, process: { intak
       return ["resume", "openDiff", "discard"];
     case "readyToShip": return ["openDiff", "ship", "discard"];
     case "shipped": return ["openRequest", "openDiff"];
-    case "done": return note === NOTE.nothingToDo ? ["discard"] : ["openRequest", "discard"];
+    case "done": return note === NOTE.nothingToDo || note === NOTE.noChange ? ["discard"] : ["openRequest", "discard"];
   }
 }
 
@@ -93,7 +93,7 @@ export function actionsFor(column: Column, note: string | null, process: { intak
  * unrelated CI failure or review comment stays even when the same MR also conflicts. Discard stays out on purpose,
  * except on a "Nothing to do" card (a Plan no-change run has no MR), where Discard is its only action. */
 function doneActions(note: string | null, s: ShipStatus | null): CardAction[] {
-  if (note === NOTE.nothingToDo) return ["discard"];
+  if (note === NOTE.nothingToDo || note === NOTE.noChange) return ["discard"];
   if (s && (s.ci === "failed" || s.comments.length > 0)) return ["sendBack", "openDiff"];
   return note === NOTE.conflict ? ["openDiff"] : [];
 }
@@ -122,8 +122,9 @@ export function laneFor(column: Column, f: ItemFacts, steps: readonly string[]):
   // Interrupted (the app stopped mid-run, also a re-run after a ship): the step the run's marker last named, else
   // where its previous run ended.
   if (f.interrupted) return stageLane(f.interruptedStage ?? rec?.failingStage?.name ?? rec?.lastStage, steps) ?? LANE_BACKLOG;
-  // A no-change run has no MR to merge: it stays visible in Done (Discard frees its worktree and the issue).
-  if (column === "done" && f.lastRecord && (f.lastRecord.statusCode === "no_change" || f.lastRecord.issueClosed)) return LANE_DONE;
+  // A no-change run (Plan said no-change, or Implement changed nothing) has no MR to merge: it stays visible in Done
+  // (Discard frees its worktree and the issue) instead of being left out with the merged cards.
+  if (column === "done" && f.lastRecord && (f.lastRecord.statusCode === "no_change" || f.lastRecord.issueClosed || f.lastRecord.noChange === true)) return LANE_DONE;
   if (column === "done") return LANE_MERGED;
   // An MR closed without merge is not done: back to Backlog, where Discard frees the issue to start again.
   if (rec?.ship && f.ship?.state === "closed") return LANE_BACKLOG;

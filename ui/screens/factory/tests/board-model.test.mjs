@@ -566,3 +566,13 @@ test("no-change: a Nothing to do card is drawn in Done with Discard, and a held 
   assert.equal(card("issue:h")?.laneLabel, "Plan");
   assert.deepEqual(card("issue:h").actions, ["approveClose", "discard"]);
 });
+
+test("no-change: a passed run that needed no change is drawn in Done with Discard, not dropped with merged cards", () => {
+  const steps = ["Plan", "Implement", "Verify", "Review"];
+  const items = [item("issue:z", { runIds: ["rz"] })];
+  const facts = new Map([["issue:z", { ...EMPTY_FACTS, worktreeExists: true, lastRecord: rec("rz", { statusCode: "success", noChange: true, lastStage: "Verify" }) }]]);
+  const lanes = buildLanes(buildBoard(items, facts, Date.now(), { steps }), steps);
+  const card = lanes.flatMap((l) => l.cards.map((c) => ({ ...c, laneLabel: l.label }))).find((c) => c.key === "issue:z");
+  assert.equal(card?.laneLabel, "Done", "the card is still on the board");
+  assert.deepEqual(card.actions, ["discard"], "no Open PR/MR: there is no MR");
+});
