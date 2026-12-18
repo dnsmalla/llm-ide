@@ -96,7 +96,7 @@ The Controller itself never pushes or opens a merge request, and it never approv
 
 The Controller is the only part of the app that can merge a pull request (GitHub) or merge request (GitLab). The Factory never merges: you review the draft it opens, and you decide.
 
-A merge is its own run. Put the merge request's address in the goal, for example `Merge https://github.com/acme/web/pull/12`. The plan then has one merge step. It is allowed only when all of these hold:
+A merge is its own run. Put the merge request's address in the goal, for example `Merge https://github.com/acme/web/pull/12`. The plan then has one merge step. A merge step for an address your goal does not contain is refused, whatever the plan says. It is allowed only when all of these hold:
 
 1. **Settings → Repositories → Merge MR / PR (Controller only)** is on for that provider. It is off by default, and a fresh install or an older saved setting leaves it off.
 2. The address is a github.com pull request or a gitlab.com merge request, and the repository is on your Issues board. Self-hosted GitLab is not supported.
@@ -104,7 +104,7 @@ A merge is its own run. Put the merge request's address in the goal, for example
 4. The merge request is open and **not a draft**. Review it on GitHub or GitLab, mark it ready for review, then run the merge. If it is still a draft, the step stops and says so; nothing waits for you.
 5. **You approve it.** The step stops and shows the title, the branches, the commit, whether CI passed and the address, with **Merge** and **Don't merge** under the step. An answer left for 15 minutes counts as Don't merge. The run's time limit keeps running while it waits, and Stop works.
 
-The merge is made for exactly the commit you saw. If someone pushes to the branch after you approve, the provider refuses and the step fails with "The MR changed after you approved it; run the merge again." The provider's own rules (required checks, required reviews, conflicts) still decide whether it can merge, and the step says when it cannot. The source branch is kept, and the provider's default merge method is used.
+The merge is made for exactly the commit you saw. If someone pushes to the branch after you approve, the provider refuses and the step fails with "The MR changed after you approved it; run the merge again." The provider's own rules (required checks, required reviews, conflicts) still decide whether it can merge, and the step says when it cannot. The Controller never asks to delete the source branch (on GitLab the branch can still be deleted if the merge request itself is set to), and the provider's default merge method is used.
 
 Don't merge, or an answer that expires, ends the run as stopped. The Controller does not ask the planner for another way to merge.
 

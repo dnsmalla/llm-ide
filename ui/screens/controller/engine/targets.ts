@@ -5,7 +5,7 @@ import type { LoopDefinition } from "#loop-core/model.ts";
 import { loopRunItem, type LoopRunEvent, type RunItem } from "#loop-core/run-manager.ts";
 import type { ScheduledOutcome } from "../../tasks/schedule.ts";
 import { MAX_GOAL_CHARS, type RunTarget } from "./plan.ts";
-import { NOT_AN_MR_URL, PROVIDER_NAME, mrProviderOf } from "./merge-url.ts";
+import { NOT_AN_MR_URL, PROVIDER_NAME, goalNamesMr, mrProviderOf } from "./merge-url.ts";
 import type { MergeApproval, MergeFacts } from "./merge-approval.ts";
 import { earlierLines, RESULT_CHARS, type EarlierStep, type StepContext, type StepOutcome } from "./run.ts";
 
@@ -123,6 +123,7 @@ export function agentMessage(prompt: string, goal: string, earlier: readonly Ear
 }
 
 const NOT_FACTORY_MR = "That MR was not opened by a Factory run of this project, so the Controller will not merge it.";
+const NOT_IN_GOAL = "The goal does not name this MR. Put its address in the goal to merge it.";
 const MR_CLOSED = "That MR is already closed or merged.";
 const MR_DRAFT = "That MR is still a draft. Review it, mark it ready for review, then run the merge again.";
 const WAITING_FOR_APPROVAL = "Waiting for your approval.";
@@ -139,6 +140,8 @@ async function mergeStep(d: TargetDeps, url: string, signal: AbortSignal, step: 
   const provider = mrProviderOf(url);
   if (provider === null) return failed(NOT_AN_MR_URL);
   if (!d.mergeAllowed()[provider]) return failed(`Merge MR / PR is off in Settings → Repositories for ${PROVIDER_NAME[provider]}: turn it on there first.`);
+  // The planner is told to take the URL from the goal; this makes it a rule, so no plan or injected text can add an MR.
+  if (!goalNamesMr(step?.goal ?? "", url)) return failed(NOT_IN_GOAL);
   if (signal.aborted) return failed(STOPPED);
   if (!(await d.isFactoryMr(url))) return failed(NOT_FACTORY_MR);
   const read = await d.readMrFacts(url);
@@ -150,6 +153,8 @@ async function mergeStep(d: TargetDeps, url: string, signal: AbortSignal, step: 
   const answer = await d.mergeApproval.ask(read.facts, signal);
   if (answer === "stopped") return failed(STOPPED);
   if (answer !== "merge") return { ok: false, declined: true, note: answer === "decline" ? DECLINED_MERGE : MERGE_EXPIRED, runId: null, costUsd: null };
+  // A Stop (or the time limit) that lands between the Merge click and this line still wins.
+  if (signal.aborted) return failed(STOPPED);
   progress({ note: "Merging…" });
   const merged = await d.mergeMr(url, read.facts.head);
   return merged.ok ? { ok: true, note: "Merged.", runId: null, costUsd: null } : failed(merged.note);

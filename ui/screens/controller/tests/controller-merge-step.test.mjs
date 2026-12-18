@@ -15,9 +15,9 @@ function harness(over = {}) {
     isFactoryMr: async (url) => { calls.push(["isFactoryMr", url]); return over.recorded ?? true; },
     readMrFacts: async (url) => { calls.push(["read", url]); return over.read ?? { facts: FACTS, open: true, draft: false }; },
     mergeMr: async (url, head) => { calls.push(["merge", url, head]); return over.merged ?? { ok: true }; },
-    mergeApproval: { ask: async (facts) => { calls.push(["ask", facts]); return over.answer ?? "merge"; } },
+    mergeApproval: { ask: async (facts) => { calls.push(["ask", facts]); over.onAsk?.(); return over.answer ?? "merge"; } },
   };
-  const step = { title: "Merge", goal: "g", earlier: [], budgetUsd: 1, progress: (patch) => notes.push(patch.note) };
+  const step = { title: "Merge", goal: over.goal ?? `Merge ${URL_GH} please`, earlier: [], budgetUsd: 1, progress: (patch) => notes.push(patch.note) };
   const run = (target = { kind: "merge", url: URL_GH }, signal = new AbortController().signal) => createStartTarget(deps)(target, signal, step);
   return { run, calls, notes };
 }
@@ -108,4 +108,25 @@ test("merge: a run already stopped never reads or asks", async () => {
   const out = await h.run({ kind: "merge", url: URL_GH }, ac.signal);
   assert.equal(out.ok, false);
   assert.deepEqual(h.calls, []);
+});
+
+test("merge: an MR the goal does not name is refused before anything is read, whatever the planner wrote", async () => {
+  const h = harness({ goal: "Tidy the project" });
+  const out = await h.run();
+  assert.equal(out.ok, false);
+  assert.match(out.note, /goal does not name this MR/);
+  assert.deepEqual(h.calls, []);
+  const other = harness({ goal: "Merge https://github.com/o/r/pull/6" });
+  assert.match((await other.run()).note, /goal does not name this MR/, "another MR in the goal does not count");
+  const tail = harness({ goal: `Merge ${URL_GH}/files#diff.` });
+  assert.equal((await tail.run()).ok, true, "the same MR with a tail in the goal counts");
+});
+
+test("merge: Stop that lands right after the Merge click wins: nothing is merged", async () => {
+  const ac = new AbortController();
+  const h = harness({ onAsk: () => ac.abort() });
+  const out = await h.run({ kind: "merge", url: URL_GH }, ac.signal);
+  assert.equal(out.ok, false);
+  assert.equal(out.note, "Stopped.");
+  assert.equal(names(h.calls).includes("merge"), false);
 });

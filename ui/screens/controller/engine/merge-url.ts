@@ -21,5 +21,15 @@ export function mrProviderOf(url: string): MrProvider | null {
   return canonical.startsWith("https://github.com/") ? "github" : "gitlab";
 }
 
+/** True when the goal text itself contains this MR's URL (any tail): a merge step may only merge an MR the person named. */
+export function goalNamesMr(goal: string, url: string): boolean {
+  const wanted = canonicalMrUrl(url);
+  if (wanted === null) return false;
+  for (const m of goal.matchAll(/https?:\/\/[^\s<>"'`]+/g)) {
+    if (canonicalMrUrl(m[0]) === wanted) return true;
+  }
+  return false;
+}
+
 export const NOT_AN_MR_URL = "The merge target must be the URL of a GitHub pull request or a gitlab.com merge request.";
 export const PROVIDER_NAME: Readonly<Record<MrProvider, string>> = { github: "GitHub", gitlab: "GitLab" };
