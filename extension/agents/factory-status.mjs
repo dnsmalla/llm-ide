@@ -109,6 +109,8 @@ function gitlabMergeable(data) {
   if (data?.state !== 'opened') return 'unknown';
   const detailed = typeof data?.detailed_merge_status === 'string' ? data.detailed_merge_status : null;
   if (detailed === 'conflict') return 'no';
+  // A rebase-only MR (fast-forward projects) is not a conflict, whatever the legacy field still says.
+  if (detailed === 'need_rebase') return 'unknown';
   if (detailed === 'mergeable') return 'yes';
   const legacy = typeof data?.merge_status === 'string' ? data.merge_status : null;
   if (legacy === 'cannot_be_merged') return 'no';

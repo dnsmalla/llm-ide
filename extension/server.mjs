@@ -448,9 +448,6 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //          feature_disabled with doc_gen off. Request and response shapes are unchanged.
 //   v146 — additive (no new route). POST /kb/loop/ship-status comments gain `bot` (true for an integration: GitHub
 //          user.type Bot or a [bot] login, GitLab author.bot), so the Factory restarts a run only for a person's comment.
-//          Also additive, no version bump (clients default a missing value to 'unknown'): each ShipStatus gains
-//          `mergeable: 'yes' | 'no' | 'unknown'`, read from the PR/MR the status already fetches (no extra request);
-//          a closed or merged PR/MR, or one the provider has not computed yet, is 'unknown', never 'no'.
 //   v145 — additive (no new route). POST /kb/connect-github-issues takes an optional `provider` (github, the default,
 //          or gitlab): gitlab imports a gitlab.com project's issues (nested groups, the vault gitlab.token) through
 //          the same paging, caps and replace-on-exhaust rules, and answers GITLAB_INDEX_FAILED on an error. GET
@@ -610,7 +607,10 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //          Indexed notes are kept. No route is added.
 //   v188 — additive: GET /auth/me/llm-sources also answers `missingRequired` (ids of the Central Skills the app needs that
 //          are nowhere on the core's computer). The desktop checks it on open. No route is added.
-const SERVER_API_VERSION = 188;
+//   v189 — additive: each POST /kb/loop/ship-status ShipStatus gains `mergeable: 'yes' | 'no' | 'unknown'`, read from the
+//          PR/MR the status already fetches (no extra request); a closed or merged PR/MR, one the provider has not
+//          computed yet, or a GitLab MR that only needs a rebase is 'unknown', never 'no'. No route is added.
+const SERVER_API_VERSION = 189;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
 const ALL_ENDPOINTS = [

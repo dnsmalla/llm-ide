@@ -188,6 +188,7 @@ test('gitlab: mergeable prefers detailed_merge_status over the legacy merge_stat
     [{ detailed_merge_status: 'conflict', merge_status: 'can_be_merged' }, 'no', 'the newer field wins'],
     [{ detailed_merge_status: 'mergeable' }, 'yes'],
     [{ detailed_merge_status: 'ci_still_running' }, 'unknown'],
+    [{ detailed_merge_status: 'need_rebase', merge_status: 'cannot_be_merged' }, 'unknown', 'a rebase-only MR is not a conflict'],
     [{ merge_status: 'cannot_be_merged' }, 'no', 'the legacy field alone'],
     [{ merge_status: 'can_be_merged' }, 'yes'],
     [{}, 'unknown'],
