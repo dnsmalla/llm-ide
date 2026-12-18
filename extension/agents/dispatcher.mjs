@@ -78,6 +78,21 @@ function buildBody(plan, task) {
 // releases it so the retry path can re-claim.
 const DISPATCH_SENTINEL = '__dispatching__';
 
+// Bell row for a ticket that exists but whose link was not saved. Never carries provider error text.
+function noteUnrecorded(userId, task, provider) {
+  try {
+    recordActivity({
+      userId,
+      kind: 'dispatch_unrecorded',
+      title: `A ${provider} ticket was created but its link could not be saved`,
+      detail: {
+        taskTitle: String(task?.title || 'a plan task').slice(0, 160),
+        note: `It will not be filed again. Find it in ${provider}.`,
+      },
+    });
+  } catch { /* runs inside a catch block: must never throw */ }
+}
+
 // --- GitHub adapter -------------------------------------------------------
 
 async function dispatchGithub(userId, { plan, tasks, repo, token, labels = [] }) {
@@ -139,6 +154,8 @@ async function dispatchGithub(userId, { plan, tasks, repo, token, labels = [] })
       // The issue exists from here on: a local failure below must keep the claims (a retry would file a duplicate).
       posted = true;
       const issue = await r.json().catch(() => ({}));
+      // Without the link the task would be marked dispatched with no way to find the issue: treat it as unrecorded.
+      if (!issue.html_url) throw new Error('GitHub response had no html_url');
       const dispatched = {
         provider: 'github',
         url: issue.html_url,
@@ -152,6 +169,7 @@ async function dispatchGithub(userId, { plan, tasks, repo, token, labels = [] })
     } catch (err) {
       if (posted) {
         log.error('dispatch_posted_local_failure', { taskId: task.id, error: String(err?.message || err).slice(0, 200) });
+        noteUnrecorded(userId, task, 'GitHub');
         return { taskId: task.id, status: 'error', error: 'GitHub issue was created but could not be recorded locally; not re-dispatched' };
       }
       // Network error / timeout — free both claims so a retry can re-dispatch.
@@ -241,6 +259,7 @@ async function dispatchBacklog(userId, { plan, tasks, space, projectId, apiKey, 
     } catch (err) {
       if (posted) {
         log.error('dispatch_posted_local_failure', { taskId: task.id, error: String(err?.message || err).slice(0, 200) });
+        noteUnrecorded(userId, task, 'Backlog');
         return { taskId: task.id, status: 'error', error: 'Backlog issue was created but could not be recorded locally; not re-dispatched' };
       }
       releaseTaskDispatchClaim(userId, task.id, DISPATCH_SENTINEL);
@@ -326,6 +345,7 @@ async function dispatchLinear(userId, { plan, tasks, teamId, apiKey, projectId }
     } catch (err) {
       if (posted) {
         log.error('dispatch_posted_local_failure', { taskId: task.id, error: String(err?.message || err).slice(0, 200) });
+        noteUnrecorded(userId, task, 'Linear');
         return { taskId: task.id, status: 'error', error: 'Linear issue was created but could not be recorded locally; not re-dispatched' };
       }
       releaseTaskDispatchClaim(userId, task.id, DISPATCH_SENTINEL);
