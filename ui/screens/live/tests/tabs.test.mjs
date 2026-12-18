@@ -158,8 +158,8 @@ test("the office start request is passed through Meeting to MeetingScreen and st
   assert.match(meeting, /<MeetingScreen[\s\S]*?startRequest=\{startRequest\}/);
   assert.match(screen, /startRequest\?: number/);
   assert.match(screen, /const startRequestSeen = useRef\(0\)/);
-  assert.match(screen, /const request = startRequest \?\? 0;/);
-  assert.match(screen, /if \(request <= startRequestSeen\.current\) return;/);
-  assert.match(screen, /startRequestSeen\.current = request;/);
-  assert.match(screen, /if \(active && projectRoot && chat\.phase === "idle" && !autoBusy\) startRef\.current\(\);/);
+  assert.match(screen, /const next = takeStartRequest\(startRequestSeen\.current, startRequest \?\? 0, active, projectRoot, chat\.phase, autoBusy\);/);
+  assert.match(screen, /startRequestSeen\.current = next\.seen;/);
+  assert.match(screen, /if \(next\.start === "new"\) dispatch\(\{ type: "reset" \}\);/);
+  assert.match(screen, /startRef\.current\(\);/);
 });

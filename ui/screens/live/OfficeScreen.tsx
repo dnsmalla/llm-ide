@@ -18,6 +18,7 @@ import {
 } from "../meeting/agents.ts";
 import { STATUS_LABEL } from "../meeting/chat.ts";
 import { needsFolderAllowed } from "../meeting/meeting-model.ts";
+import { createVoice, readSound, type SoundPrefs, type Voice } from "../meeting/speech.ts";
 import { officeDesks, officeHistory, selectedDesk, type OfficeTurn } from "./office-model.ts";
 import type { OfficeDeps } from "./office-host.ts";
 import { createOfficeScene, webglAvailable, type OfficeScene, type OfficeSceneState } from "./office-scene.ts";
@@ -49,6 +50,12 @@ function StatusMark({ status }: { status: AgentStatus }) {
 
 interface BlockedAsk { agentId: string; question: string; turnIndex: number; history: string[] }
 
+/** The office's Start click: unlock the meeting's voice inside the user's gesture, then ask for the Agent meeting. */
+export function startAgentMeetingFromOffice(voice: Pick<Voice, "unlock">, sound: SoundPrefs, handoff: () => void): void {
+  if (sound.on) voice.unlock();
+  handoff();
+}
+
 export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, onStartAgentMeeting }: OfficeScreenProps) {
   const [agents, setAgents] = useState<MeetingAgents>(() => (projectRoot ? deps.readAgents(projectRoot) : DEFAULT_AGENTS));
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -74,6 +81,13 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
   const selectedAgent = selected?.agent ?? null;
   const atMax = agents.agents.length >= MAX_AGENTS;
   const canAdd = projectRoot !== null && !atMax && asking === null;
+  // The office's Start click unlocks speech itself; the Agent meeting then opens from the request it raises.
+  const voice = useMemo(() => createVoice(), []);
+  const startAgentMeeting = () => {
+    if (!projectRoot) return;
+    // Inside the click: some webviews only speak after a user gesture (the meeting's own Start does this too).
+    startAgentMeetingFromOffice(voice, readSound(), onStartAgentMeeting);
+  };
 
   // The agent-kit skills an editor can offer; absent or empty only removes the suggestions.
   useEffect(() => {
@@ -401,7 +415,7 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
         <div className="of-panel-actions">
           <Button onClick={openAdd} disabled={!canAdd} label={atMax ? `Add agent (a meeting can have at most ${MAX_AGENTS} agents)` : "Add agent"}>Add agent</Button>
           <Button onClick={onOpenAgentMeeting} label="Open the Agent meeting tab">Open Agent meeting</Button>
-          <Button onClick={onStartAgentMeeting} disabled={!projectRoot} label="Open the Agent meeting tab and start the meeting">Start agent meeting</Button>
+          <Button onClick={startAgentMeeting} disabled={!projectRoot} label="Open the Agent meeting tab and start the meeting">Start agent meeting</Button>
         </div>
       </aside>
 

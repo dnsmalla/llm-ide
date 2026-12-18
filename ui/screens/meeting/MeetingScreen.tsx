@@ -61,6 +61,19 @@ export function applyRosterPhase(phase: ChatState["phase"], current: MeetingAgen
   return phase === "open" || pending === null ? { agents: current, pending } : { agents: pending, pending: null };
 }
 
+/** What an AI Office start request does now. "wait" keeps it pending until the Agent tab is shown; "new" starts a fresh meeting after one ended. */
+export interface StartRequestStep { seen: number; start: "none" | "now" | "new" }
+/**
+ * The AI Office start policy: a request is not consumed while the Agent tab is inactive, so it can still start once
+ * the tab is shown. Once active, an open meeting or a busy auto meeting consumes it without starting; an ended
+ * meeting is reset and started again.
+ */
+export function takeStartRequest(seen: number, request: number, active: boolean, projectRoot: string | null, phase: ChatState["phase"], autoBusy: boolean): StartRequestStep {
+  if (request <= seen || !active) return { seen, start: "none" };
+  if (!projectRoot || phase === "open" || autoBusy) return { seen: request, start: "none" };
+  return { seen: request, start: phase === "ended" ? "new" : "now" };
+}
+
 /** A speaker's round icon: its initials, a colour of its own, and a ring while it is its turn. */
 function Avatar({ name, tone, turn = "idle", large = false }: { name: string; tone: number; turn?: Turn; large?: boolean }) {
   return <span className="mt-avatar" data-tone={tone % TONES} data-turn={turn} data-large={large || undefined} aria-hidden="true">{initials(name)}</span>;
@@ -418,11 +431,12 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
   startRef.current = start;
   const startRequestSeen = useRef(0);
   useEffect(() => {
-    const request = startRequest ?? 0;
-    if (request <= startRequestSeen.current) return;
-    startRequestSeen.current = request;
-    if (active && projectRoot && chat.phase === "idle" && !autoBusy) startRef.current();
-  }, [startRequest, active, projectRoot, chat.phase, autoBusy]);
+    const next = takeStartRequest(startRequestSeen.current, startRequest ?? 0, active, projectRoot, chat.phase, autoBusy);
+    startRequestSeen.current = next.seen;
+    if (next.start === "none") return;
+    if (next.start === "new") dispatch({ type: "reset" });
+    startRef.current();
+  }, [startRequest, active, projectRoot, chat.phase, autoBusy, dispatch]);
   const stopWaiting = () => {
     flow.stop();
     dispatch({ type: "failed" });

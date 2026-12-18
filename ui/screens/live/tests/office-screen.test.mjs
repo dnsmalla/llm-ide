@@ -137,3 +137,18 @@ test("the lazy entry owns the stylesheets and the screen uses the shared editor 
   assert.match(src, /scene\.dispose\(\)/);
   assert.match(src, /onUnavailable/);
 });
+
+test("the Start agent meeting click unlocks the meeting voice inside the click before raising the handoff", () => {
+  const order = [];
+  M.startAgentMeetingFromOffice({ unlock: () => order.push("unlock") }, { on: true, volume: 80 }, () => order.push("handoff"));
+  assert.deepEqual(order, ["unlock", "handoff"], "speech is unlocked before the Agent meeting handoff");
+  const quiet = [];
+  M.startAgentMeetingFromOffice({ unlock: () => quiet.push("unlock") }, { on: false, volume: 80 }, () => quiet.push("handoff"));
+  assert.deepEqual(quiet, ["handoff"], "sound off leaves the voice alone");
+});
+
+test("the office's Start button calls the click-time unlock helper before onStartAgentMeeting", () => {
+  const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
+  assert.match(src, /startAgentMeetingFromOffice\(voice, readSound\(\), onStartAgentMeeting\)/);
+  assert.match(src, /<Button onClick=\{startAgentMeeting\}[^>]*label="Open the Agent meeting tab and start the meeting">Start agent meeting<\/Button>/);
+});
