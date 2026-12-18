@@ -108,25 +108,43 @@ test("the scene has a neon dark room and a daylight light room", () => {
   assert.match(src, /theme: OfficeThemeMode/);
 });
 
-test("the dashboard canvases draw only roster, status and selection data", () => {
+test("the dashboard canvases draw only roster, status, selection and skill data", () => {
   const src = sceneSrc();
   for (const field of ["summary.project", "summary.occupied", "summary.capacity", "summary.available", "summary.answering", "summary.error"]) {
     assert.ok(src.includes(field), `dashboard reads ${field}`);
   }
+  assert.match(src, /summary\.roster/);
+  assert.match(src, /roster\.length/);
+  assert.match(src, /agent\.name/);
+  assert.match(src, /agent\.status/);
   assert.match(src, /summary\.selected/);
   assert.match(src, /selected\.name/);
   assert.match(src, /selected\.focus/);
+  assert.match(src, /selected\.skill/);
   assert.match(src, /selected\.status/);
   assert.doesNotMatch(src, /\b(revenue|pipeline|profit|sales|ARR|MRR)\b/i, "no invented financial metrics");
 });
 
 test("the dashboard canvases are sized and typed for the smallest stage height", () => {
   const src = sceneSrc();
-  assert.match(src, /DASHBOARD_CANVAS = \{ width: 768, height: 444 \}/);
+  assert.match(src, /DASHBOARD_SIDE_WIDTH = 4\.15/);
+  assert.match(src, /DASHBOARD_CENTER_WIDTH = 5/);
   assert.match(src, /DASHBOARD_HEIGHT = 2\.4/);
-  assert.match(src, /setDashboardFont\(ctx, 700, 150\)/);
-  assert.match(src, /setDashboardFont\(ctx, 700, 116\)/);
-  assert.match(src, /setDashboardFont\(ctx, 700, 86\)/);
+  assert.match(src, /DASHBOARD_CANVAS_SIDE = \{ width: 768, height: 444 \}/);
+  assert.match(src, /DASHBOARD_CANVAS_CENTER = \{ width: 925, height: 444 \}/);
+  assert.match(src, /setDashboardFont\(ctx, 700, 148\)/, "the workstation count stays large");
+  assert.match(src, /setDashboardFont\(ctx, 700, 86\)/, "the selected agent name stays large");
+  assert.match(src, /setDashboardFont\(ctx, 700, 62\)/, "the selected agent status stays large");
+});
+
+test("the wall roster reflows for up to eight agents and shows each real status word", () => {
+  const src = sceneSrc();
+  assert.match(src, /function paintRosterPanel\(/);
+  assert.match(src, /const columns = count <= 2 \? 1 : 2;/);
+  assert.match(src, /const rows = Math\.max\(1, Math\.ceil\(count \/ columns\)\);/);
+  assert.match(src, /const rowHeight = \(height - gridTop - bottomPadding\) \/ rows;/);
+  assert.match(src, /STATUS_TEXT\[agent\.status\]/);
+  assert.match(src, /fitDashboardText\(ctx, agent\.name, colWidth - 32\)/);
 });
 
 test("agent status reaches the monitor glow, the answering orb and the labels", () => {

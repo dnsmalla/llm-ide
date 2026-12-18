@@ -1,9 +1,10 @@
 // The AI Office: the same per-project agents as Agent meeting, shown at workstations around one
-// command table. The 3D scene is a decorative presentation; the accessible roster beneath it owns
-// every action. The office asks one selected agent through the existing meeting task with that
-// agent's bounded history, and never starts the meeting itself — it switches to the Agent meeting tab.
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Button, StatusBanner } from "@llmide/ui-kit";
+// command table. The 3D scene is a full-bleed presentation; a small glass HUD opens the on-demand
+// accessible roster, and every action remains reachable without the canvas. The office asks one
+// selected agent through the existing meeting task with that agent's bounded history, and never
+// starts the meeting itself — it switches to the Agent meeting tab.
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Button, StatusBanner, useDialogFocus } from "@llmide/ui-kit";
 import { AgentDialog } from "../meeting/AgentEditor.tsx";
 import {
   DEFAULT_AGENTS,
@@ -65,9 +66,125 @@ export function startAgentMeetingFromOffice(voice: Pick<Voice, "unlock">, sound:
   handoff();
 }
 
+export interface OfficeRosterProps {
+  agents: MeetingAgents;
+  statusOf(id: string): AgentStatus;
+  detailOf(id: string): string;
+  selectedId: string | null;
+  projectRoot: string | null;
+  asking: string | null;
+  onSelect(agent: MeetingAgent): void;
+  onEdit(agent: MeetingAgent): void;
+  onRemove(agent: MeetingAgent): void;
+  onAdd(): void;
+  onOpenMeeting(): void;
+  onStartMeeting(): void;
+}
+
+/**
+ * The accessible roster: the same agents, statuses and actions as the scene. It is rendered inside
+ * the Agents dialog, and as the whole fallback screen when WebGL is unavailable.
+ */
+export function OfficeRoster({
+  agents,
+  statusOf,
+  detailOf,
+  selectedId,
+  projectRoot,
+  asking,
+  onSelect,
+  onEdit,
+  onRemove,
+  onAdd,
+  onOpenMeeting,
+  onStartMeeting,
+}: OfficeRosterProps) {
+  const atMax = agents.agents.length >= MAX_AGENTS;
+  const canManage = projectRoot !== null && asking === null;
+  const canAdd = canManage && !atMax;
+  const canRemove = canManage && agents.agents.length > 1;
+  return (
+    <div className="of-roster-body">
+      <div className="of-roster-meta">
+        <p className="of-count">{agents.agents.length} of {MAX_AGENTS} workstations used</p>
+        <Button onClick={onAdd} disabled={!canAdd} label={atMax ? `Add agent (a meeting can have at most ${MAX_AGENTS} agents)` : "Add agent"}>Add agent</Button>
+      </div>
+      <ul className="of-roster" aria-label="Agents in the office">
+        {agents.agents.map((agent) => {
+          const status = statusOf(agent.id);
+          const isSelected = selectedId === agent.id;
+          return (
+            <li key={agent.id} className="of-roster-seat"
+              data-selected={isSelected ? "true" : undefined}
+              aria-current={isSelected ? "true" : undefined}
+              data-status={status}>
+              <span className="of-agent-text">
+                <span className="of-agent-name">{agent.name}</span>
+                <span className="of-agent-detail">{detailOf(agent.id)}</span>
+              </span>
+              <StatusMark status={status} />
+              {isSelected && <span className="of-selected">Selected</span>}
+              <div className="of-actions">
+                <Button onClick={() => onSelect(agent)} label={`Select ${agent.name}`}>Select</Button>
+                <Button onClick={() => onEdit(agent)} disabled={!canManage} label={`Edit ${agent.name}`}>Edit</Button>
+                <Button onClick={() => onRemove(agent)} disabled={!canRemove}
+                  label={agents.agents.length <= 1 ? `Remove ${agent.name} (a meeting needs at least one agent)` : `Remove ${agent.name} from the office`}>Remove</Button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="of-roster-actions">
+        <Button onClick={onOpenMeeting} label="Open the Agent meeting tab">Open Agent meeting</Button>
+        <Button onClick={onStartMeeting} disabled={projectRoot === null} label="Open the Agent meeting tab and start the meeting">Start agent meeting</Button>
+      </div>
+    </div>
+  );
+}
+
+interface OfficeOverlayProps {
+  kind: "agent" | "roster";
+  title: string;
+  titleId: string;
+  closeLabel: string;
+  restoreFocus: HTMLElement | null;
+  onClose(): void;
+  children: ReactNode;
+}
+
+/** An on-demand glass dialog: focus is trapped, Escape and the backdrop close it, and focus returns to the HUD. */
+function OfficeOverlay({ kind, title, titleId, closeLabel, restoreFocus, onClose, children }: OfficeOverlayProps) {
+  const box = useRef<HTMLDivElement>(null);
+  useDialogFocus(box);
+  useEffect(() => () => {
+    // The overlay that was open may have unmounted while focus sat on a deleted row; the HUD button
+    // is the stable way back into the office for a keyboard user.
+    if (restoreFocus?.isConnected) restoreFocus.focus();
+  }, [restoreFocus]);
+  return (
+    <div className="of-overlay-backdrop" data-kind={kind} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div ref={box} className="of-overlay" data-kind={kind} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            onClose();
+          }
+        }}>
+        <header className="of-overlay-head">
+          <h2 id={titleId} className="of-overlay-title">{title}</h2>
+          <Button onClick={onClose} label={closeLabel}>Close</Button>
+        </header>
+        <div className="of-overlay-body">{children}</div>
+      </div>
+    </div>
+  );
+}
+
 export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, onStartAgentMeeting }: OfficeScreenProps) {
   const [agents, setAgents] = useState<MeetingAgents>(() => (projectRoot ? deps.readAgents(projectRoot) : DEFAULT_AGENTS));
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [rosterOpen, setRosterOpen] = useState(false);
   const [editing, setEditing] = useState<MeetingAgent | null | undefined>(undefined);
   const [skills, setSkills] = useState<Array<{ id: string; name: string }>>([]);
   const [turns, setTurns] = useState<Record<string, OfficeTurn[]>>({});
@@ -81,6 +198,7 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
   const [theme, setTheme] = useState<OfficeThemeMode>(() => officeSceneTheme(typeof document === "undefined" ? null : document.documentElement.dataset.theme));
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const sceneRef = useRef<OfficeScene | null>(null);
+  const agentsButtonRef = useRef<HTMLButtonElement | null>(null);
   const askAbort = useRef<AbortController | null>(null);
   const agentsRef = useRef(agents);
   agentsRef.current = agents;
@@ -109,7 +227,6 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
   const selected = selectedDesk(agents, selectedId);
   const selectedAgent = selected?.agent ?? null;
   const atMax = agents.agents.length >= MAX_AGENTS;
-  const canAdd = projectRoot !== null && !atMax && asking === null;
   // The office's Start click unlocks speech itself; the Agent meeting then opens from the request it raises.
   const voice = useMemo(() => createVoice(), []);
   const startAgentMeeting = () => {
@@ -146,7 +263,7 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
     return () => observer.disconnect();
   }, []);
 
-  // Another surface can remove the selected agent; its panel goes with it.
+  // Another surface can remove the selected agent; its overlay goes with it.
   useEffect(() => {
     if (selectedId !== null && !agents.agents.some((a) => a.id === selectedId)) setSelectedId(null);
   }, [agents, selectedId]);
@@ -229,7 +346,7 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
         askAbort.current = null;
         setAsking(null);
         if (needsFolderAllowed(e)) {
-          // The question stays unanswered until the folder is allowed; the panel offers that one step.
+          // The question stays unanswered until the folder is allowed; the overlay offers that one step.
           setBlocked({ agentId: agent.id, question, turnIndex, history });
           updateTurn(agent.id, turnIndex, { answer: null, error: null });
         } else {
@@ -270,8 +387,8 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
     );
   };
 
-  // The wall dashboards draw only these facts: the project's name, real workstation/status counts
-  // and the selected agent's focus. No mocked numbers or charts.
+  // The wall dashboards draw only these facts: the project's name, real workstation/status counts,
+  // every roster agent with its status and the selected agent's focus, skill and status.
   const summary = useMemo(() => officeDashboardSummary({ project: projectLabel, agents, selectedId, statuses }), [
     projectLabel,
     agents,
@@ -302,7 +419,7 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
       scene = createOfficeScene(canvas, sceneStateRef.current, {
         select: (id) => setSelectedId(id),
         addAgent: () => {
-          if (projectRootRef.current && agentsRef.current.agents.length < MAX_AGENTS) setEditing(null);
+          if (projectRootRef.current && agentsRef.current.agents.length < MAX_AGENTS && sceneStateRef.current.answering.size === 0) setEditing(null);
         },
         onUnavailable: () => {
           const current = sceneRef.current;
@@ -329,171 +446,146 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
   }, [sceneState]);
 
   const fallback = active && sceneStatus === "unavailable";
+  const hidden = rosterOpen || selectedAgent !== null || editing !== undefined;
   const turnsList = selectedAgent ? turns[selectedAgent.id] ?? [] : [];
+  const selectedBlocked = blocked && selectedAgent && blocked.agentId === selectedAgent.id ? blocked : null;
+  const selectedCanManage = projectRoot !== null && asking === null;
+  const selectedCanRemove = selectedCanManage && agents.agents.length > 1;
+  const roster = (
+    <OfficeRoster
+      agents={agents}
+      statusOf={statusOf}
+      detailOf={detailOf}
+      selectedId={selectedId}
+      projectRoot={projectRoot}
+      asking={asking}
+      onSelect={(agent) => { setRosterOpen(false); setSelectedId(agent.id); }}
+      onEdit={openEdit}
+      onRemove={(agent) => removeFromOffice(agent.id)}
+      onAdd={openAdd}
+      onOpenMeeting={onOpenAgentMeeting}
+      onStartMeeting={startAgentMeeting}
+    />
+  );
 
   return (
     <section className="of-screen st-root" aria-label="AI Office" data-active={active ? "true" : undefined}>
-      <div className="of-left">
-        <header className="of-head">
-          <div className="of-head-text">
-            <h2 className="of-title">AI Office</h2>
-            <p className="of-project">{projectLabel}</p>
-          </div>
-          <p className="of-hint">Select a workstation or an agent in the roster. The office asks one agent at a time through the Agent meeting task; it never starts a meeting itself.</p>
-        </header>
+      <div className="of-room" aria-hidden={hidden ? "true" : undefined} inert={hidden ? true : undefined}>
+        <div className="of-stage">
+          {/* A theme switch disposes the old renderer; keying the canvas gives the new room a fresh
+              element, so it never tries to reuse the context the disposed renderer just lost. */}
+          {active && <canvas key={theme} ref={canvasRef} className="of-canvas" aria-hidden="true" />}
+          {!fallback && (
+            <div className="of-hud">
+              <button ref={agentsButtonRef} type="button" className="of-hud-agents" aria-haspopup="dialog"
+                aria-expanded={rosterOpen ? "true" : "false"}
+                aria-label={`Open the agent roster, ${agents.agents.length} of ${MAX_AGENTS} workstations used`}
+                onClick={() => setRosterOpen(true)}>
+                Agents<span className="of-hud-badge" aria-hidden="true">{agents.agents.length}</span>
+              </button>
+            </div>
+          )}
+        </div>
 
-        {active && (
-          <div className="of-stage">
-            {/* A theme switch disposes the old renderer; keying the canvas gives the new room a fresh
-                element, so it never tries to reuse the context the disposed renderer just lost. */}
-            <canvas key={theme} ref={canvasRef} className="of-canvas" aria-hidden="true" />
-            {fallback && (
-              <p className="of-fallback" role="status">The 3D office could not start. Use the roster below to select, add, edit and ask an agent.</p>
-            )}
+        {fallback && (
+          <div className="of-fallback" data-fallback="true">
+            <div className="of-fallback-inner">
+              <p className="of-fallback-note" role="status">The 3D office could not start. Use the roster below to select, edit, add and ask an agent.</p>
+              {roster}
+            </div>
           </div>
         )}
-
-        <section className="of-roster-card" aria-label="Office roster">
-          <div className="of-roster-head">
-            <h3 className="of-label">Agents</h3>
-            <span className="of-hint">{agents.agents.length} of {MAX_AGENTS} workstations used</span>
-            <Button onClick={openAdd} disabled={!canAdd} label={atMax ? `Add agent (a meeting can have at most ${MAX_AGENTS} agents)` : "Add agent"}>Add agent</Button>
-          </div>
-          <ul className="of-roster" data-fallback={fallback ? "true" : undefined} aria-label="Agents in the office">
-            {officeDesks(agents).map((desk) => {
-              const agent = desk.agent;
-              const status = agent ? statusOf(agent.id) : null;
-              const isSelected = agent !== null && selectedId === agent.id;
-              return (
-                <li key={desk.index} className="of-roster-seat"
-                  data-empty={agent === null ? "true" : undefined}
-                  data-selected={isSelected ? "true" : undefined}
-                  aria-current={isSelected ? "true" : undefined}
-                  data-status={status ?? undefined}>
-                  <span className="of-desk-number" aria-hidden="true">{desk.index + 1}</span>
-                  {agent ? (
-                    <>
-                      <span className="of-agent-text">
-                        <span className="of-agent-name">{agent.name}</span>
-                        <span className="of-agent-detail">{detailOf(agent.id)}</span>
-                      </span>
-                      <StatusMark status={status ?? "available"} />
-                      {isSelected && <span className="of-selected">Selected</span>}
-                      <div className="of-actions">
-                        <Button onClick={() => setSelectedId(agent.id)} label={`Select ${agent.name}`}>Select</Button>
-                        <Button onClick={() => openEdit(agent)} disabled={!projectRoot || asking !== null} label={`Edit ${agent.name}`}>Edit</Button>
-                        <Button onClick={() => removeFromOffice(agent.id)} disabled={!projectRoot || asking !== null || agents.agents.length <= 1}
-                          label={agents.agents.length <= 1 ? `Remove ${agent.name} (a meeting needs at least one agent)` : `Remove ${agent.name} from the office`}>Remove</Button>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <span className="of-agent-detail">Empty workstation</span>
-                      <Button onClick={openAdd} disabled={!canAdd} label="Add agent to an empty workstation">Add agent</Button>
-                    </>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
       </div>
 
-      <aside className="of-panel" aria-label="Agent panel">
-        {selectedAgent ? (
-          <>
-            <header className="of-panel-head">
-              <div className="of-panel-title-row">
-                <h2 className="of-panel-title">{selectedAgent.name}</h2>
-                <StatusMark status={statusOf(selectedAgent.id)} />
-              </div>
-              <div className="of-actions">
-                <Button onClick={() => openEdit(selectedAgent)} disabled={!projectRoot || asking !== null} label={`Edit ${selectedAgent.name}`}>Edit agent</Button>
-                <Button onClick={() => removeFromOffice(selectedAgent.id)} disabled={!projectRoot || asking !== null || agents.agents.length <= 1}
-                  label={agents.agents.length <= 1 ? `Remove ${selectedAgent.name} (a meeting needs at least one agent)` : `Remove ${selectedAgent.name} from the office`}>Remove agent</Button>
-              </div>
-            </header>
-            <p className="of-detail">{detailOf(selectedAgent.id)}</p>
-            <dl className="of-facts">
-              <div><dt>Source</dt><dd>{SOURCE_LABELS[selectedAgent.source]}</dd></div>
-              {selectedAgent.source === "folder" && <div><dt>Folder</dt><dd>{selectedAgent.folder === "." ? "The whole project" : selectedAgent.folder}</dd></div>}
-              <div><dt>Skill</dt><dd>{selectedAgent.skillId}</dd></div>
-              {selectedAgent.template && <div><dt>Template</dt><dd>{selectedAgent.template}</dd></div>}
-            </dl>
-            <section className="of-ask" aria-label={`Ask ${selectedAgent.name}`}>
-              <h3 className="of-label">Ask</h3>
-              {turnsList.length > 0 ? (
-                <ol className="of-turns" aria-label={`Conversation with ${selectedAgent.name}`}>
-                  {turnsList.map((turn, index) => (
-                    <li key={index} className="of-turn" data-status={turn.answer ? "answered" : turn.error ? "error" : "pending"}>
-                      <p className="of-question"><span className="of-question-name">You</span>{turn.question}</p>
-                      {turn.answer && (
-                        <div className="of-answer">
-                          <div className="of-answer-head">
-                            <span className="of-speaker">{turn.answer.speaker}</span>
-                            {turn.answer.status && <span className="of-tag" data-status={turn.answer.status}><span className="of-dot" aria-hidden="true" />{STATUS_LABEL[turn.answer.status]}</span>}
-                          </div>
-                          <p className="of-answer-text">{turn.answer.text}</p>
-                          {turn.answer.facts.length > 0 && (
-                            <details className="of-evidence">
-                              <summary>Evidence</summary>
-                              <ul>{turn.answer.facts.map((fact, i) => <li key={i}>{fact}</li>)}</ul>
-                            </details>
-                          )}
-                          {(turn.answer.note ?? turn.answer.model) && <p className="of-answer-foot">{turn.answer.note ?? `Written by ${turn.answer.model}.`}</p>}
+      {rosterOpen && (
+        <OfficeOverlay kind="roster" title="Agents" titleId="of-roster-title" closeLabel="Close the agent roster"
+          restoreFocus={agentsButtonRef.current} onClose={() => setRosterOpen(false)}>
+          {roster}
+        </OfficeOverlay>
+      )}
+
+      {selectedAgent && (
+        <OfficeOverlay kind="agent" title={selectedAgent.name} titleId="of-agent-title"
+          closeLabel={`Close ${selectedAgent.name}`} restoreFocus={agentsButtonRef.current} onClose={() => setSelectedId(null)}>
+          <div className="of-agent-status">
+            <StatusMark status={statusOf(selectedAgent.id)} />
+          </div>
+          <dl className="of-facts">
+            <div><dt>Source</dt><dd>{SOURCE_LABELS[selectedAgent.source]}</dd></div>
+            {selectedAgent.source === "folder" && (
+              <div><dt>Folder</dt><dd>{selectedAgent.folder === "." ? "The whole project" : selectedAgent.folder}</dd></div>
+            )}
+            <div><dt>Skill</dt><dd>{selectedAgent.skillId}</dd></div>
+            <div><dt>Template</dt><dd>{selectedAgent.template || "Skill default"}</dd></div>
+          </dl>
+          <section className="of-ask" aria-label={`Ask ${selectedAgent.name}`}>
+            <h3 className="of-label">Ask</h3>
+            {turnsList.length > 0 ? (
+              <ol className="of-turns" aria-label={`Conversation with ${selectedAgent.name}`}>
+                {turnsList.map((turn, index) => (
+                  <li key={index} className="of-turn" data-status={turn.answer ? "answered" : turn.error ? "error" : "pending"}>
+                    <p className="of-question"><span className="of-question-name">You</span>{turn.question}</p>
+                    {turn.answer && (
+                      <div className="of-answer">
+                        <div className="of-answer-head">
+                          <span className="of-speaker">{turn.answer.speaker}</span>
+                          {turn.answer.status && <span className="of-tag" data-status={turn.answer.status}><span className="of-dot" aria-hidden="true" />{STATUS_LABEL[turn.answer.status]}</span>}
                         </div>
-                      )}
-                      {turn.error && <p className="of-turn-error" role="alert">{turn.error}</p>}
-                      {!turn.answer && !turn.error && asking === selectedAgent.id && (
-                        <p className="of-typing" role="status">{selectedAgent.name} is answering<span className="of-dots" aria-hidden="true"><i /><i /><i /></span></p>
-                      )}
-                    </li>
-                  ))}
-                </ol>
-              ) : <p className="of-hint">No questions yet. Ask {selectedAgent.name} about its evidence.</p>}
-              <div className="of-compose">
-                <textarea
-                  className="st-input of-input"
-                  rows={2}
-                  value={draft}
-                  maxLength={1000}
-                  placeholder={`Ask ${selectedAgent.name} about its evidence`}
-                  aria-label={`Ask ${selectedAgent.name} a question`}
-                  onChange={(e) => setDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
-                      ask();
-                    }
-                  }}
-                />
-                <Button tone="primary" onClick={ask} disabled={!projectRoot || asking !== null || draft.trim() === ""}>Ask</Button>
-              </div>
-            </section>
-          </>
-        ) : (
-          <div className="of-panel-empty">
-            <h2 className="of-panel-title">No agent selected</h2>
-            <p className="of-hint">Select a workstation in the scene or an agent in the roster to see its role and ask it a question.</p>
+                        <p className="of-answer-text">{turn.answer.text}</p>
+                        {turn.answer.facts.length > 0 && (
+                          <details className="of-evidence">
+                            <summary>Evidence</summary>
+                            <ul>{turn.answer.facts.map((fact, i) => <li key={i}>{fact}</li>)}</ul>
+                          </details>
+                        )}
+                        {(turn.answer.note ?? turn.answer.model) && <p className="of-answer-foot">{turn.answer.note ?? `Written by ${turn.answer.model}.`}</p>}
+                      </div>
+                    )}
+                    {turn.error && <p className="of-turn-error" role="alert">{turn.error}</p>}
+                    {!turn.answer && !turn.error && asking === selectedAgent.id && (
+                      <p className="of-typing" role="status">{selectedAgent.name} is answering<span className="of-dots" aria-hidden="true"><i /><i /><i /></span></p>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            ) : <p className="of-agent-detail">No questions yet. Ask {selectedAgent.name} about its evidence.</p>}
+            <div className="of-compose">
+              <textarea
+                className="st-input of-input"
+                rows={2}
+                value={draft}
+                maxLength={1000}
+                placeholder={`Ask ${selectedAgent.name} about its evidence`}
+                aria-label={`Ask ${selectedAgent.name} a question`}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    ask();
+                  }
+                }}
+              />
+              <Button tone="primary" onClick={ask} disabled={!projectRoot || asking !== null || draft.trim() === ""}>Ask</Button>
+            </div>
+          </section>
+
+          {selectedBlocked && projectRoot && (
+            <div className="of-allow">
+              <StatusBanner severity="warning" message={ALLOW_MESSAGE} />
+              <div className="of-actions"><Button tone="primary" onClick={allowAndAsk}>Allow this folder and ask again</Button></div>
+            </div>
+          )}
+          {error && <StatusBanner severity="error" message={error} onDismiss={() => setError(null)} />}
+
+          <div className="of-overlay-actions">
+            <Button onClick={() => openEdit(selectedAgent)} disabled={!selectedCanManage} label={`Edit ${selectedAgent.name}`}>Edit agent</Button>
+            <Button onClick={() => removeFromOffice(selectedAgent.id)} disabled={!selectedCanRemove}
+              label={agents.agents.length <= 1 ? `Remove ${selectedAgent.name} (a meeting needs at least one agent)` : `Remove ${selectedAgent.name} from the office`}>Remove agent</Button>
+            <Button onClick={onOpenAgentMeeting} label="Open the Agent meeting tab">Open Agent meeting</Button>
+            <Button onClick={startAgentMeeting} disabled={!projectRoot} label="Open the Agent meeting tab and start the meeting">Start agent meeting</Button>
           </div>
-        )}
-
-        <p className="of-sr" role="status" aria-live="polite" aria-atomic="true">{announcement}</p>
-
-        {blocked && projectRoot && (
-          <div className="of-allow">
-            <StatusBanner severity="warning" message={ALLOW_MESSAGE} />
-            <div className="of-actions"><Button tone="primary" onClick={allowAndAsk}>Allow this folder and ask again</Button></div>
-          </div>
-        )}
-        {error && <StatusBanner severity="error" message={error} onDismiss={() => setError(null)} />}
-
-        <div className="of-panel-actions">
-          <Button onClick={openAdd} disabled={!canAdd} label={atMax ? `Add agent (a meeting can have at most ${MAX_AGENTS} agents)` : "Add agent"}>Add agent</Button>
-          <Button onClick={onOpenAgentMeeting} label="Open the Agent meeting tab">Open Agent meeting</Button>
-          <Button onClick={startAgentMeeting} disabled={!projectRoot} label="Open the Agent meeting tab and start the meeting">Start agent meeting</Button>
-        </div>
-      </aside>
+        </OfficeOverlay>
+      )}
 
       {editing !== undefined && (
         <AgentDialog
@@ -505,6 +597,8 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
           onClose={() => setEditing(undefined)}
         />
       )}
+
+      <p className="of-sr" role="status" aria-live="polite" aria-atomic="true">{announcement}</p>
     </section>
   );
 }

@@ -1,6 +1,6 @@
-// The AI Office screen: the shared per-project roster, its accessible 2D path, and the agent panel.
-// The 3D canvas is decorative; every action must render through the server-rendered roster even when
-// WebGL never starts (the scene itself is initialized only after mount).
+// The AI Office screen: a full-bleed 3D command room with a small HUD and on-demand overlays. The
+// 3D canvas is decorative; the Agents dialog (and its full-screen fallback) owns every accessible
+// action. There is no persistent side panel or bottom roster card.
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { bundleDir } from "../../../../desktop/scripts/test-outdir.mjs";
-import { DEFAULT_AGENTS, MAX_AGENTS } from "../../meeting/agents.ts";
+import { DEFAULT_AGENTS, MAX_AGENTS, attendees } from "../../meeting/agents.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "../../../..");
@@ -55,70 +55,95 @@ const screen = (props = {}) => html(h(M.OfficeScreen, {
   ...props,
 }));
 const count = (out, re) => (out.match(re) ?? []).length;
+const detailOf = (agents, id) => attendees(agents).find((a) => a.key === id)?.detail ?? "";
+const roster = (agents = DEFAULT_AGENTS, over = {}) => html(h(M.OfficeRoster, {
+  agents,
+  statusOf: () => "available",
+  detailOf: (id) => detailOf(agents, id),
+  selectedId: null,
+  projectRoot: "/work/demo",
+  asking: null,
+  onSelect: noop,
+  onEdit: noop,
+  onRemove: noop,
+  onAdd: noop,
+  onOpenMeeting: noop,
+  onStartMeeting: noop,
+  ...over,
+}));
 
-test("the office renders the shared roster and the no-WebGL fallback", async () => {
+test("the full-bleed office keeps only a compact floating Agents button over the scene", async () => {
   const out = screen();
   assert.match(out, /aria-label="AI Office"/);
-  assert.match(out, /Docs agent/);
-  assert.match(out, /Code agent/);
-  assert.match(out, /Add agent/);
-  assert.match(out, /Open Agent meeting/);
-  assert.match(out, /Start agent meeting/);
+  assert.match(out, /class="of-room"/);
+  assert.match(out, /class="of-stage"/);
+  assert.match(out, /class="of-hud"/);
+  assert.match(out, /aria-label="Open the agent roster, 4 of 8 workstations used"/);
+  assert.match(out, /class="of-hud-badge" aria-hidden="true">4<\/span>/);
+  assert.doesNotMatch(out, /of-hud-title/, "no separate AI Office title block");
+  assert.doesNotMatch(out, /of-hud-project/, "no separate project header; project stays on the wall");
+  assert.doesNotMatch(out, /class="of-head"/, "no full header block");
+  assert.doesNotMatch(out, /class="of-left"/, "no left column");
+  assert.doesNotMatch(out, /class="of-roster-card"/, "no bottom roster card");
+  assert.doesNotMatch(out, /class="of-panel"/, "no persistent right inspector");
+  assert.doesNotMatch(out, /class="of-roster-seat"/, "the roster is on demand, not persistent");
 });
 
-test("the accessible roster lists eight workstations, each agent's source and skill, and Select/Edit/Remove; empty workstations offer Add agent", () => {
-  const out = screen();
-  assert.equal(count(out, /class="of-roster-seat"/g), 8);
-  assert.match(out, /class="of-agent-name">Docs agent<\/span><span class="of-agent-detail">Documentation evidence · meeting-docs<\/span>/);
+test("the accessible roster lists every shared agent, its status and Select/Edit/Remove, with Add and the meeting shortcuts", () => {
+  const out = roster();
+  assert.equal(count(out, /class="of-roster-seat"/g), 4);
   assert.match(out, /4 of 8 workstations used/);
-  assert.equal(count(out, /class="of-agent-detail">Empty workstation<\/span>/g), 4);
+  assert.match(out, /class="of-agent-name">Docs agent<\/span><span class="of-agent-detail">Documentation evidence · meeting-docs<\/span>/);
   for (const name of ["Docs agent", "Code agent", "Graph agent", "Self-Heal agent"]) {
     assert.match(out, new RegExp(`aria-label="Select ${name}"`));
     assert.match(out, new RegExp(`aria-label="Edit ${name}"`));
     assert.match(out, new RegExp(`aria-label="Remove ${name} from the office"`));
   }
-  assert.equal(count(out, /aria-label="Add agent to an empty workstation"/g), 4);
+  assert.match(out, /aria-label="Add agent"/);
+  assert.match(out, /aria-label="Open the Agent meeting tab"/);
+  assert.match(out, /aria-label="Open the Agent meeting tab and start the meeting"/);
   assert.match(out, /class="of-roster"[^>]*aria-label="Agents in the office"/);
+  assert.match(out, /Available/);
 });
 
 test("the roster's selected row has an accessible, visible selected state, not colour alone", () => {
-  const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
-  assert.match(src, /aria-current=\{isSelected \? "true" : undefined\}/);
-  assert.match(src, /<span className="of-selected">Selected<\/span>/);
+  const out = roster(DEFAULT_AGENTS, { selectedId: "docs" });
+  assert.match(out, /aria-current="true"/);
+  assert.match(out, /<span class="of-selected">Selected<\/span>/);
 });
 
 test("the last agent cannot be removed and adding is disabled at eight agents", () => {
   const only = { agents: [{ id: "custom-tests", name: "Tests", source: "folder", folder: "extension/tests", skillId: "skills/meeting-folder", template: "" }] };
-  const one = screen({ deps: fakeOfficeDeps({ readAgents: () => only }) });
+  const one = roster(only);
   assert.match(one, /class="of-agent-name">Tests<\/span>/);
   assert.match(one, /<button[^>]*disabled=""[^>]*aria-label="Remove Tests \(a meeting needs at least one agent\)"/);
 
   const extras = Array.from({ length: MAX_AGENTS - DEFAULT_AGENTS.agents.length }, (_, i) => ({
     id: `custom-${i}`, name: `Extra ${i}`, source: "docs", folder: "", skillId: "skills/meeting-docs", template: "",
   }));
-  const full = screen({ deps: fakeOfficeDeps({ readAgents: () => ({ agents: [...DEFAULT_AGENTS.agents, ...extras] }) }) });
+  const full = roster({ agents: [...DEFAULT_AGENTS.agents, ...extras] });
   assert.equal(count(full, /class="of-roster-seat"/g), 8);
-  assert.doesNotMatch(full, /aria-label="Add agent to an empty workstation"/, "no empty workstation at eight agents");
-  assert.equal(count(full, /<button[^>]*disabled=""[^>]*>Add agent<\/button>/g), 2, "both Add agent controls are disabled");
+  assert.match(full, /<button[^>]*disabled=""[^>]*aria-label="Add agent \(a meeting can have at most 8 agents\)"/);
+  assert.equal(count(full, /aria-label="Add agent/g), 1, "the one Add agent control is disabled at eight");
 });
 
-test("an inactive office keeps the roster but renders no canvas; an active office renders the canvas", () => {
+test("inactive office renders no canvas; an active office renders the canvas with the HUD", () => {
   const off = screen();
   assert.doesNotMatch(off, /<canvas/);
-  assert.match(off, /aria-label="AI Office"/);
   const on = screen({ active: true });
   assert.match(on, /<canvas class="of-canvas" aria-hidden="true"><\/canvas>/);
-  assert.match(on, /<div class="of-stage">/);
+  assert.match(on, /class="of-stage"/);
   assert.match(on, /aria-label="AI Office"/);
 });
 
-test("without a project the office still shows the roster and the meeting shortcuts, but cannot ask or add", () => {
+test("without a project the compact Agents button remains and the roster cannot add, ask or start", () => {
   const out = screen({ projectRoot: null });
-  assert.match(out, /aria-label="AI Office"/);
-  assert.match(out, /No project open/);
-  assert.match(out, /Open Agent meeting/);
-  assert.match(out, /<button[^>]*disabled=""[^>]*aria-label="Add agent">Add agent<\/button>/);
-  assert.match(out, /<button[^>]*disabled=""[^>]*>Start agent meeting<\/button>/);
+  assert.match(out, /class="of-hud"/);
+  assert.match(out, /aria-label="Open the agent roster, 4 of 8 workstations used"/);
+  const noProject = roster(DEFAULT_AGENTS, { projectRoot: null });
+  assert.match(noProject, /<button[^>]*disabled=""[^>]*aria-label="Add agent"/);
+  assert.match(noProject, /<button[^>]*disabled=""[^>]*aria-label="Open the Agent meeting tab and start the meeting"/);
+  assert.match(noProject, /aria-label="Open the Agent meeting tab"/);
 });
 
 test("the lazy entry owns the stylesheets and the screen uses the shared editor without importing CSS", () => {
@@ -165,23 +190,99 @@ test("the screen passes the project name, real status summary and theme mode int
   assert.match(src, /statuses,\s*summary,/);
   assert.match(src, /}, \[active, theme\]\);/);
   assert.match(src, /<canvas key=\{theme\}/, "a theme switch gets a fresh canvas instead of a lost context");
-  // The rendered header and the dashboard summary use the same project label.
-  assert.match(src, /<p className="of-project">\{projectLabel\}<\/p>/);
+  // The project label lives on the wall summary and in the HUD's accessible Agents button, not in a header.
+  assert.match(src, /officeDashboardSummary\(\{ project: projectLabel, agents, selectedId, statuses \}\)/);
+  assert.doesNotMatch(src, /of-hud-project|of-hud-title/);
   assert.match(src, /const sceneState = useMemo<OfficeSceneState>\(\(\) => \(\{/);
 });
 
-test("the scene labels get selected, answering and error styling without losing the panel styles", () => {
+test("the full-bleed root fills the panel and overlays the scene instead of adding side or bottom cards", () => {
+  const css = readFileSync(new URL("../office.css", import.meta.url), "utf8");
+  assert.match(css, /\.of-screen\.st-root\s*\{[^}]*height: 100%;[^}]*overflow: hidden;/);
+  assert.match(css, /\.of-room\s*\{[^}]*position: absolute;[^}]*inset: 0;/);
+  assert.match(css, /\.of-stage\s*\{[^}]*position: absolute;[^}]*inset: 0;/);
+  assert.match(css, /\.of-hud\s*\{[^}]*position: absolute;[^}]*right: 12px;[^}]*bottom: 12px;[^}]*z-index: 30;/);
+  assert.doesNotMatch(css, /\.of-hud\s*\{[^}]*top:/, "the floating Agents button is not a top header bar");
+  assert.match(css, /\.of-fallback\s*\{[^}]*position: absolute;[^}]*inset: 0;[^}]*z-index: 20;/);
+  assert.match(css, /\.of-overlay-backdrop\s*\{[^}]*position: absolute;[^}]*inset: 0;/);
+  assert.match(css, /\.of-overlay-backdrop\[data-kind="agent"\]\s*\{[^}]*justify-content: flex-end;/);
+  assert.doesNotMatch(css, /\.of-hud-title\s*\{|\.of-hud-project\s*\{/, "no separate title/project styles");
+  assert.doesNotMatch(css, /\.of-panel\s*\{/, "no persistent inspector styles");
+  assert.doesNotMatch(css, /\.of-roster-card\s*\{/, "no persistent roster card styles");
+  assert.doesNotMatch(css, /\.of-head\s*\{/, "no full header styles");
+  assert.doesNotMatch(css, /\.of-left\s*\{/, "no left column styles");
+});
+
+test("clicking a seat opens the agent overlay; an empty seat opens the shared AgentDialog", () => {
+  const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
+  assert.match(src, /select: \(id\) => setSelectedId\(id\)/);
+  assert.match(src, /addAgent: \(\) => \{[\s\S]*?setEditing\(null\);/);
+  assert.match(src, /\{selectedAgent && \([\s\S]*?<OfficeOverlay kind="agent" title=\{selectedAgent\.name\}/);
+  assert.match(src, /\{editing !== undefined && \([\s\S]*?<AgentDialog/);
+});
+
+test("the agent overlay is a focused modal with a close button and the agent's profile, ask and meeting actions", () => {
+  const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
+  assert.match(src, /function OfficeOverlay\(/);
+  assert.match(src, /role="dialog" aria-modal="true"/);
+  assert.match(src, /useDialogFocus\(box\)/);
+  assert.match(src, /if \(e\.key === "Escape"\)/);
+  assert.match(src, /onMouseDown=\{\(e\) => \{ if \(e\.target === e\.currentTarget\) onClose\(\); \}\}/);
+  assert.match(src, /if \(restoreFocus\?\.isConnected\) restoreFocus\.focus\(\);/);
+  assert.match(src, /<Button onClick=\{onClose\} label=\{closeLabel\}>Close<\/Button>/);
+  assert.match(src, /<dt>Source<\/dt>/);
+  assert.match(src, /<dt>Folder<\/dt>/);
+  assert.match(src, /<dt>Skill<\/dt>/);
+  assert.match(src, /<dt>Template<\/dt>/);
+  assert.match(src, /<textarea[\s\S]*?aria-label=\{`Ask \$\{selectedAgent\.name\} a question`\}/);
+  assert.match(src, /aria-label=\{`Conversation with \$\{selectedAgent\.name\}`\}/);
+  assert.match(src, /label=\{`Edit \$\{selectedAgent\.name\}`\}>Edit agent<\/Button>/);
+  assert.match(src, /label=\{agents\.agents\.length <= 1 \? `Remove \$\{selectedAgent\.name\} \(a meeting needs at least one agent\)` : `Remove \$\{selectedAgent\.name\} from the office`\}>Remove agent<\/Button>/);
+  assert.match(src, /onClick=\{onOpenAgentMeeting\} label="Open the Agent meeting tab">Open Agent meeting<\/Button>/);
+  assert.match(src, /onClick=\{startAgentMeeting\} disabled=\{!projectRoot\}[^>]*label="Open the Agent meeting tab and start the meeting">Start agent meeting<\/Button>/);
+});
+
+test("the Agents overlay is the accessible roster path and selecting an agent closes it into the agent overlay", () => {
+  const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
+  assert.match(src, /if \(e\.key === "Escape"\)/);
+  assert.match(src, /<OfficeOverlay kind="roster" title="Agents"/);
+  assert.match(src, /onSelect=\{\(agent\) => \{ setRosterOpen\(false\); setSelectedId\(agent\.id\); \}\}/);
+  assert.match(src, /onOpenMeeting=\{onOpenAgentMeeting\}/);
+  assert.match(src, /onStartMeeting=\{startAgentMeeting\}/);
+  assert.match(src, /onAdd=\{openAdd\}/);
+});
+
+test("a WebGL failure renders the accessible roster as a full-screen fallback with its notice", () => {
+  const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../office.css", import.meta.url), "utf8");
+  assert.match(src, /const fallback = active && sceneStatus === "unavailable";/);
+  assert.match(src, /\{fallback && \(/);
+  assert.match(src, /<div className="of-fallback" data-fallback="true">/);
+  assert.match(src, /<p className="of-fallback-note" role="status">The 3D office could not start\. Use the roster below to select, edit, add and ask an agent\.<\/p>/);
+  assert.match(src, /\{roster\}\s*<\/div>\s*<\/div>/);
+  assert.match(css, /\.of-fallback\s*\{[^}]*position: absolute;[^}]*inset: 0;[^}]*overflow: auto;/);
+  assert.match(css, /\.of-fallback-inner\s*\{[^}]*width: min\(760px, 100%\);/);
+});
+
+test("overlays make the scene behind them inert and hide it from assistive technology", () => {
+  const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
+  assert.match(src, /const hidden = rosterOpen \|\| selectedAgent !== null \|\| editing !== undefined;/);
+  assert.match(src, /<div className="of-room" aria-hidden=\{hidden \? "true" : undefined\} inert=\{hidden \? true : undefined\}>/);
+});
+
+test("the scene labels get selected, answering and error styling without losing the overlay styles", () => {
   const css = readFileSync(new URL("../office.css", import.meta.url), "utf8");
   assert.match(css, /\.of-scene-label \{ border: 1px solid transparent; box-shadow:/);
   assert.match(css, /\.of-scene-label\[data-selected="true"\]/);
   assert.match(css, /\.of-scene-label\[data-status="answering"\]/);
   assert.match(css, /\.of-scene-label\[data-status="error"\]/);
-  assert.match(css, /\.of-panel \{/);
+  assert.match(css, /\.of-overlay \{/);
   assert.match(css, /\.of-roster \{/);
   assert.match(css, /\.of-stage \{/);
+  assert.match(css, /\.of-fallback \{/);
 });
 
-test("the panel gives a completed answer a polite live region without making the conversation live", () => {
+test("the office keeps a polite live region for a completed answer without making the conversation live", () => {
   const out = screen();
   assert.match(out, /<p class="of-sr" role="status" aria-live="polite" aria-atomic="true"><\/p>/);
   const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
@@ -198,8 +299,9 @@ test("the Start agent meeting click unlocks the meeting voice inside the click b
   assert.deepEqual(quiet, ["handoff"], "sound off leaves the voice alone");
 });
 
-test("the office's Start button calls the click-time unlock helper before onStartAgentMeeting", () => {
+test("the roster and agent overlay Start buttons call the click-time unlock helper before onStartAgentMeeting", () => {
   const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
   assert.match(src, /startAgentMeetingFromOffice\(voice, readSound\(\), onStartAgentMeeting\)/);
-  assert.match(src, /<Button onClick=\{startAgentMeeting\}[^>]*label="Open the Agent meeting tab and start the meeting">Start agent meeting<\/Button>/);
+  assert.match(src, /onStartMeeting=\{startAgentMeeting\}/);
+  assert.match(src, /onClick=\{startAgentMeeting\} disabled=\{!projectRoot\}[^>]*label="Open the Agent meeting tab and start the meeting">Start agent meeting<\/Button>/);
 });

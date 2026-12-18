@@ -217,11 +217,22 @@ const SEAT_LOCAL_Z = -0.08;
 const KEYBOARD_LOCAL_Z = 0.68;
 const MONITOR_LOCAL_Z = 0.84;
 const LABEL_Y = 1.72;
-const DASHBOARD_WIDTH = 4.15;
+// The wall has three boards: project/counts at the left, the full roster in a wider centre board, and
+// the selected agent at the right. The centre board is wider so up to eight agents stay legible; the
+// side boards keep the width and type size from the previous review.
+const DASHBOARD_SIDE_WIDTH = 4.15;
+const DASHBOARD_CENTER_WIDTH = 5;
 const DASHBOARD_HEIGHT = 2.4;
 const DASHBOARD_Y = 2.55;
-const DASHBOARD_XS = [-4.45, 0, 4.45];
-const DASHBOARD_CANVAS = { width: 768, height: 444 };
+const DASHBOARD_GAP = 0.15;
+const DASHBOARD_SIDE_X = DASHBOARD_CENTER_WIDTH / 2 + DASHBOARD_GAP + DASHBOARD_SIDE_WIDTH / 2;
+const DASHBOARD_CANVAS_SIDE = { width: 768, height: 444 };
+const DASHBOARD_CANVAS_CENTER = { width: 925, height: 444 };
+const DASHBOARD_LAYOUT = [
+  { x: -DASHBOARD_SIDE_X, width: DASHBOARD_SIDE_WIDTH, canvas: DASHBOARD_CANVAS_SIDE },
+  { x: 0, width: DASHBOARD_CENTER_WIDTH, canvas: DASHBOARD_CANVAS_CENTER },
+  { x: DASHBOARD_SIDE_X, width: DASHBOARD_SIDE_WIDTH, canvas: DASHBOARD_CANVAS_SIDE },
+] as const;
 // Closer and a little tighter than the first pass: the wall dashboards need to stay legible even
 // at the smallest stage height the panel allows, while the front workstations remain in frame.
 const CAMERA = { fov: 37, x: 0, y: 7.8, z: 10.8, targetX: 0, targetY: 0.6, targetZ: -0.6 };
@@ -483,61 +494,102 @@ function paintDashboardBase(panel: DashboardPanel, colors: DashboardColors): Can
 function paintProjectPanel(panel: DashboardPanel, summary: OfficeDashboardSummary, colors: DashboardColors): void {
   const ctx = paintDashboardBase(panel, colors);
   if (!ctx) return;
-  const { width, height } = panel.canvas;
-  ctx.fillText("AI OFFICE", 48, 72);
-  setDashboardFont(ctx, 700, 86);
-  ctx.fillStyle = colors.text;
-  ctx.fillText(fitDashboardText(ctx, summary.project, width - 96), 48, 178);
-  setDashboardFont(ctx, 600, 44);
-  ctx.fillStyle = colors.muted;
-  ctx.fillText("WORKSTATIONS", 48, 252);
-  setDashboardFont(ctx, 700, 150);
-  ctx.fillStyle = colors.accent;
-  ctx.fillText(`${summary.occupied} / ${summary.capacity}`, 48, 386);
-  const barX = 48;
-  const barY = height - 30;
-  const barWidth = width - 96;
-  const barHeight = 12;
-  ctx.fillStyle = colors.track;
-  ctx.fillRect(barX, barY, barWidth, barHeight);
-  const fraction = summary.capacity > 0 ? Math.min(1, summary.occupied / summary.capacity) : 0;
-  ctx.fillStyle = colors.accent;
-  ctx.fillRect(barX, barY, barWidth * fraction, barHeight);
-}
-
-function paintStatusPanel(panel: DashboardPanel, summary: OfficeDashboardSummary, colors: DashboardColors): void {
-  const ctx = paintDashboardBase(panel, colors);
-  if (!ctx) return;
   const { width } = panel.canvas;
-  ctx.fillText("TEAM STATUS", 48, 72);
+  ctx.fillText("AI OFFICE", 48, 62);
+  setDashboardFont(ctx, 700, 82);
+  ctx.fillStyle = colors.text;
+  ctx.fillText(fitDashboardText(ctx, summary.project, width - 96), 48, 150);
+  setDashboardFont(ctx, 600, 36);
+  ctx.fillStyle = colors.muted;
+  ctx.fillText("WORKSTATIONS", 48, 206);
+  setDashboardFont(ctx, 700, 148);
+  ctx.fillStyle = colors.accent;
+  ctx.fillText(`${summary.occupied} / ${summary.capacity}`, 48, 366);
+  // The status counts sit beside the workstation total, so all four numbers stay large on the wall.
+  const statX = Math.round(width * 0.65);
+  ctx.strokeStyle = colors.grid;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(statX - 24, 226);
+  ctx.lineTo(statX - 24, 398);
+  ctx.stroke();
   const rows: Array<{ label: string; count: number; color: string }> = [
     { label: STATUS_TEXT.available, count: summary.available, color: colors.available },
     { label: STATUS_TEXT.answering, count: summary.answering, color: colors.answering },
     { label: STATUS_TEXT.error, count: summary.error, color: colors.error },
   ];
   rows.forEach((row, index) => {
-    const y = 180 + index * 108;
+    const y = 250 + index * 70;
     ctx.fillStyle = row.color;
     ctx.beginPath();
-    ctx.arc(66, y - 16, 20, 0, Math.PI * 2);
+    ctx.arc(statX + 10, y - 8, 9, 0, Math.PI * 2);
     ctx.fill();
-    setDashboardFont(ctx, 600, 46);
+    setDashboardFont(ctx, 600, 24);
     ctx.textAlign = "left";
     ctx.fillStyle = colors.text;
-    ctx.fillText(row.label, 102, y);
-    setDashboardFont(ctx, 700, 116);
+    ctx.fillText(row.label, statX + 28, y);
+    setDashboardFont(ctx, 700, 54);
     ctx.textAlign = "right";
     ctx.fillStyle = row.color;
-    ctx.fillText(String(row.count), width - 48, y + 8);
+    ctx.fillText(String(row.count), width - 48, y + 4);
+  });
+  ctx.textAlign = "left";
+}
+
+function paintRosterPanel(panel: DashboardPanel, summary: OfficeDashboardSummary, colors: DashboardColors): void {
+  const ctx = paintDashboardBase(panel, colors);
+  if (!ctx) return;
+  const { width, height } = panel.canvas;
+  ctx.fillText("AGENTS", 48, 64);
+  const roster = summary.roster;
+  const count = roster.length;
+  if (count === 0) {
+    setDashboardFont(ctx, 700, 64);
+    ctx.fillStyle = colors.text;
+    ctx.fillText("No agents yet", 48, 190);
+    setDashboardFont(ctx, 500, 42);
+    ctx.fillStyle = colors.muted;
+    ctx.fillText("Use Add agent to fill a workstation.", 48, 260);
+    return;
+  }
+  // Up to eight agents reflow into one or two columns, with the row height driving the type size.
+  const columns = count <= 2 ? 1 : 2;
+  const rows = Math.max(1, Math.ceil(count / columns));
+  const gridTop = 96;
+  const bottomPadding = 28;
+  const colGap = 24;
+  const rowHeight = (height - gridTop - bottomPadding) / rows;
+  const colWidth = (width - 96 - colGap * (columns - 1)) / columns;
+  const nameSize = Math.min(50, Math.max(26, rowHeight * 0.52));
+  const statusSize = Math.min(34, Math.max(18, rowHeight * 0.36));
+  const dotRadius = Math.min(12, Math.max(6, rowHeight * 0.08));
+  if (columns > 1) {
+    ctx.strokeStyle = colors.grid;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(width / 2, gridTop - 4);
+    ctx.lineTo(width / 2, height - bottomPadding / 2);
+    ctx.stroke();
+  }
+  roster.forEach((agent, index) => {
+    const row = Math.floor(index / columns);
+    const column = index % columns;
+    const x = 48 + column * (colWidth + colGap);
+    const y = gridTop + row * rowHeight;
+    const nameY = y + rowHeight * 0.38;
+    const statusY = y + rowHeight * 0.82;
+    const color = dashboardStatusColor(colors, agent.status);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x + dotRadius + 2, nameY - nameSize * 0.3, dotRadius, 0, Math.PI * 2);
+    ctx.fill();
+    setDashboardFont(ctx, 700, nameSize);
     ctx.textAlign = "left";
-    if (index < rows.length - 1) {
-      ctx.strokeStyle = colors.grid;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(48, y + 36);
-      ctx.lineTo(width - 48, y + 36);
-      ctx.stroke();
-    }
+    ctx.fillStyle = colors.text;
+    ctx.fillText(fitDashboardText(ctx, agent.name, colWidth - 32), x + 32, nameY);
+    setDashboardFont(ctx, 600, statusSize);
+    ctx.fillStyle = color;
+    ctx.fillText(STATUS_TEXT[agent.status], x + 32, statusY);
   });
 }
 
@@ -553,15 +605,16 @@ function paintSelectedPanel(panel: DashboardPanel, summary: OfficeDashboardSumma
     ctx.fillText(fitDashboardText(ctx, "No agent selected", width - 96), 48, 198);
     setDashboardFont(ctx, 500, 50);
     ctx.fillStyle = colors.muted;
-    ctx.fillText("Select a seat to focus.", 48, 286);
+    ctx.fillText("Select a workstation to focus.", 48, 286);
     return;
   }
   setDashboardFont(ctx, 700, 86);
   ctx.fillStyle = colors.text;
-  ctx.fillText(fitDashboardText(ctx, selected.name, width - 96), 48, 178);
+  ctx.fillText(fitDashboardText(ctx, selected.name, width - 96), 48, 168);
   setDashboardFont(ctx, 600, 42);
   ctx.fillStyle = colors.muted;
-  ctx.fillText(fitDashboardText(ctx, `Focus: ${selected.focus}`, width - 96), 48, 260);
+  ctx.fillText(fitDashboardText(ctx, `Focus: ${selected.focus}`, width - 96), 48, 240);
+  ctx.fillText(fitDashboardText(ctx, `Skill: ${selected.skill}`, width - 96), 48, 292);
   const color = dashboardStatusColor(colors, selected.status);
   ctx.fillStyle = color;
   ctx.beginPath();
@@ -587,19 +640,20 @@ function createDashboardWall(THREE: ThreeApi): DashboardWall {
   const group = new THREE.Group();
   group.name = "office-dashboard-wall";
   const panels: DashboardPanel[] = [];
-  const geometry = new THREE.PlaneGeometry(DASHBOARD_WIDTH, DASHBOARD_HEIGHT);
-  for (let index = 0; index < DASHBOARD_XS.length; index += 1) {
+  for (let index = 0; index < DASHBOARD_LAYOUT.length; index += 1) {
+    const spec = DASHBOARD_LAYOUT[index]!;
     const canvas = document.createElement("canvas");
-    canvas.width = DASHBOARD_CANVAS.width;
-    canvas.height = DASHBOARD_CANVAS.height;
+    canvas.width = spec.canvas.width;
+    canvas.height = spec.canvas.height;
     const ctx = canvas.getContext("2d");
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = "srgb";
     texture.needsUpdate = true;
+    const geometry = new THREE.PlaneGeometry(spec.width, DASHBOARD_HEIGHT);
     const material = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffffff), map: texture });
     const panel = new THREE.Mesh(geometry, material);
     panel.name = `office-dashboard-panel-${index}`;
-    panel.position.set(DASHBOARD_XS[index], DASHBOARD_Y, BACK_Z + 0.04);
+    panel.position.set(spec.x, DASHBOARD_Y, BACK_Z + 0.04);
     group.add(panel);
     panels.push({ canvas, ctx, texture });
   }
@@ -609,7 +663,7 @@ function createDashboardWall(THREE: ThreeApi): DashboardWall {
 function paintDashboardPanels(panels: DashboardPanel[], summary: OfficeDashboardSummary, mode: OfficeThemeMode): void {
   const colors = DASHBOARD_THEMES[mode];
   if (panels[0]) paintProjectPanel(panels[0], summary, colors);
-  if (panels[1]) paintStatusPanel(panels[1], summary, colors);
+  if (panels[1]) paintRosterPanel(panels[1], summary, colors);
   if (panels[2]) paintSelectedPanel(panels[2], summary, colors);
   for (const panel of panels) panel.texture.needsUpdate = true;
 }

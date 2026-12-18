@@ -52,7 +52,12 @@ export function officeAgentFocus(agent: MeetingAgent): string {
     : SOURCE_LABELS[agent.source];
 }
 
-export interface OfficeDashboardSelection { name: string; focus: string; status: OfficeAgentStatus }
+export interface OfficeDashboardAgent {
+  id: string;
+  name: string;
+  status: OfficeAgentStatus;
+}
+export interface OfficeDashboardSelection { name: string; focus: string; skill: string; status: OfficeAgentStatus }
 export interface OfficeDashboardSummary {
   project: string;
   /** Occupied workstations, out of the eight the office can show. */
@@ -61,6 +66,8 @@ export interface OfficeDashboardSummary {
   available: number;
   answering: number;
   error: number;
+  /** Every roster agent the wall can show, in roster order, with its real status. */
+  roster: OfficeDashboardAgent[];
   selected: OfficeDashboardSelection | null;
 }
 export interface OfficeDashboardInput {
@@ -81,12 +88,16 @@ export function officeDashboardSummary({ project, agents, selectedId, statuses =
   let answering = 0;
   let error = 0;
   let selected: OfficeDashboardSelection | null = null;
+  const roster: OfficeDashboardAgent[] = [];
   for (const agent of shown) {
     const status = statuses[agent.id] ?? "available";
     if (status === "answering") answering += 1;
     else if (status === "error") error += 1;
     else available += 1;
-    if (agent.id === selectedId) selected = { name: agent.name, focus: officeAgentFocus(agent), status };
+    roster.push({ id: agent.id, name: agent.name, status });
+    if (agent.id === selectedId) {
+      selected = { name: agent.name, focus: officeAgentFocus(agent), skill: agent.skillId, status };
+    }
   }
   return {
     project,
@@ -95,6 +106,7 @@ export function officeDashboardSummary({ project, agents, selectedId, statuses =
     available,
     answering,
     error,
+    roster,
     selected,
   };
 }

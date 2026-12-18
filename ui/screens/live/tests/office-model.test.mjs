@@ -75,7 +75,7 @@ test("the project name is the last path segment, trailing separators removed", (
   assert.equal(officeProjectName("/"), "/");
 });
 
-test("the dashboard summary counts real roster statuses and the selected agent's focus", () => {
+test("the dashboard summary counts real roster statuses, paints every agent and reports the selected skill", () => {
   const statuses = { docs: "answering", code: "error" };
   const summary = officeDashboardSummary({
     project: "demo",
@@ -89,23 +89,42 @@ test("the dashboard summary counts real roster statuses and the selected agent's
   assert.equal(summary.available, 2);
   assert.equal(summary.answering, 1);
   assert.equal(summary.error, 1);
-  assert.deepEqual(summary.selected, { name: "Code agent", focus: "Git evidence", status: "error" });
+  assert.deepEqual(summary.roster, [
+    { id: "docs", name: "Docs agent", status: "answering" },
+    { id: "code", name: "Code agent", status: "error" },
+    { id: "graph", name: "Graph agent", status: "available" },
+    { id: "selfHeal", name: "Self-Heal agent", status: "available" },
+  ]);
+  assert.deepEqual(summary.selected, {
+    name: "Code agent",
+    focus: "Git evidence",
+    skill: "skills/meeting-code",
+    status: "error",
+  });
 
   const idle = officeDashboardSummary({ project: "demo", agents: DEFAULT_AGENTS, selectedId: null });
   assert.deepEqual(idle.selected, null);
   assert.deepEqual([idle.available, idle.answering, idle.error], [4, 0, 0]);
+  assert.deepEqual(idle.roster.map((agent) => agent.status), ["available", "available", "available", "available"]);
 });
 
-test("the dashboard summary only reports the eight seats the office can show and the selected focus path", () => {
+test("the dashboard summary only reports the eight seats the office can show and the selected focus path and skill", () => {
   const folder = { id: "custom-folder", name: "Folder agent", source: "folder", folder: "ui/screens", skillId: "skills/meeting-folder", template: "" };
   const agents = { agents: [...DEFAULT_AGENTS.agents, folder] };
   const summary = officeDashboardSummary({ project: "demo", agents, selectedId: "custom-folder" });
   assert.equal(summary.occupied, 5);
-  assert.deepEqual(summary.selected, { name: "Folder agent", focus: "ui/screens", status: "available" });
+  assert.deepEqual(summary.selected, {
+    name: "Folder agent",
+    focus: "ui/screens",
+    skill: "skills/meeting-folder",
+    status: "available",
+  });
   const beyond = { agents: Array.from({ length: MAX_AGENTS + 2 }, (_, i) => ({ ...folder, id: `extra-${i}`, name: `Extra ${i}` })) };
   const capped = officeDashboardSummary({ project: "demo", agents: beyond, selectedId: "extra-9" });
   assert.equal(capped.occupied, 8);
   assert.equal(capped.available, 8);
+  assert.equal(capped.roster.length, 8, "the wall roster is capped at the eight workstations");
+  assert.deepEqual(capped.roster.map((agent) => agent.name), Array.from({ length: 8 }, (_, i) => `Extra ${i}`));
   assert.equal(capped.selected, null);
 });
 
