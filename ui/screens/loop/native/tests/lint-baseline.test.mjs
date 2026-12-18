@@ -229,41 +229,27 @@ test("a Factory with a Review step does not review Implement on its own; without
   assert.equal(createStageDeps(run.ctx, without("factory/review-gate", { severity: "advisory" })).reviewsGroup(implement), true);
 });
 
-test("a planned Factory run whose first Implement changed no code ends at Verify with the agent's reason", async () => {
+test("a Factory loop's stage deps provide no endAfter, so a run that changed no code still goes on to Review", () => {
+  const run = fakeRun();
   const factory = { ...loop, config: { ...loop.config, stages: FACTORY_TEMPLATE.config.stages } };
-  const role = (id) => FACTORY_TEMPLATE.config.stages.find((s) => s.id === id);
-  const agent = (reply) => async (path) => (path === "/kb/loop/agent-run" ? { ran: true, reply, resultSubtype: "success", changedPaths: [".factory/PLAN.md"], createdPaths: [] } : { committed: true });
-  const run = async ({ files = [], sendBack = false, plan = true } = {}) => {
-    const r = fakeRun({ implementFiles: files });
-    r.ctx.host = ((host) => async (command, args) => (command === "loop_clear_factory_output" ? null : host(command, args)))(r.ctx.host);
-    r.ctx.core = { request: agent("No code change. This repo has no GUI or font code.\n\nDetails.\nchanged: none") };
-    r.ctx.fs = { read: async () => ({ status: "ok", text: "" }), exists: async () => false, list: async () => ({ entries: [] }), write: async () => ({}) };
-    const deps = createStageDeps(r.ctx, factory);
-    await deps.baselineCheck([lintStage]);
-    if (plan) assert.equal((await deps.runStage({ ...role("factory/plan"), skillId: "skills/writing-plans" }, [])).ok, true);
-    assert.equal((await deps.runStage(role("factory/implement"), [], sendBack ? { round: 2, maxRounds: 3, findings: "x", source: "review" } : undefined)).ok, true);
-    return deps;
+  assert.equal(createStageDeps(run.ctx, factory).endAfter, undefined);
+});
+
+test("Test gaps and Doc review are skipped only while the run changed no code", async () => {
+  const factory = { ...loop, config: { ...loop.config, stages: FACTORY_TEMPLATE.config.stages } };
+  const testGaps = FACTORY_TEMPLATE.config.stages.find((s) => s.id === "custom/test-gaps-2");
+  const docReview = FACTORY_TEMPLATE.config.stages.find((s) => s.id === "custom/doc-review-3");
+  const skip = (run, stage) => createStageDeps(run.ctx, factory).skipStage(stage);
+  const none = fakeRun();
+  assert.equal(await skip(none, testGaps), "no code was changed");
+  assert.equal(await skip(none, docReview), "no code was changed");
+  assert.equal(await skip(fakeRun({ dirty: ["src/a.py"] }), testGaps), null, "a changed run keeps Test gaps");
+  assert.equal(await skip(fakeRun({ dirty: ["src/a.py"] }), docReview), null, "a changed run keeps Doc review");
+  const unknown = fakeRun();
+  const inner = unknown.ctx.host;
+  unknown.ctx.host = async (command, args) => {
+    if (command === "loop_changed_paths") throw new Error("git cannot say");
+    return inner(command, args);
   };
-  const verify = role("factory/verify");
-  assert.equal(await (await run()).endAfter(verify), "No change needed: No code change. This repo has no GUI or font code.");
-  const deps = await run();
-  await deps.endAfter(role("factory/review-gate"));
-  assert.equal(await deps.endAfter(verify), "No change needed: No code change. This repo has no GUI or font code.", "only Verify can end it");
-  assert.equal(await deps.endAfter(verify), false, "once");
-  assert.equal(await (await run({ files: ["src/a.py"] })).endAfter(verify), false, "a real change goes on to its checks and review");
-  assert.equal(await (await run({ sendBack: true })).endAfter(verify), false, "a round sent back never ends this way");
-  assert.equal(await (await run({ plan: false })).endAfter(verify), false, "a run with no Plan (send back, check) never ends this way");
-  const extra = { ...factory, config: { ...factory.config, stages: [...factory.config.stages, { ...verify, id: "custom/check-9", name: "Extra check", order: 99, command: "make check" }] } };
-  const r = fakeRun();
-  r.ctx.host = ((host) => async (command, args) => (command === "loop_clear_factory_output" ? null : host(command, args)))(r.ctx.host);
-  r.ctx.core = { request: agent("# Heading only\n\n- **No code change.** Nothing to do here.") };
-  r.ctx.fs = { read: async () => ({ status: "ok", text: "" }), exists: async () => false, list: async () => ({ entries: [] }), write: async () => ({}) };
-  const plain = createStageDeps(r.ctx, factory);
-  await plain.runStage({ ...role("factory/plan"), skillId: "skills/writing-plans" }, []);
-  await plain.runStage(role("factory/implement"), []);
-  assert.equal(await plain.endAfter(verify), "No change needed: Heading only", "markdown marks are removed");
-  const withCheck = createStageDeps(r.ctx, extra);
-  await withCheck.runStage({ ...role("factory/plan"), skillId: "skills/writing-plans" }, []);
-  await withCheck.runStage(role("factory/implement"), []);
-  assert.equal(await withCheck.endAfter(verify), false, "a blocking check after Verify still runs");
+  assert.equal(await skip(unknown, testGaps), null, "unknown changes fall through to the Auto rules");
 });
