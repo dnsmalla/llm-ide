@@ -73,8 +73,10 @@ function assertNoSymlinkEscape(baseDir, target) {
 
 /** The folder name under .llmide-auto for a task. Throws on a name that could leave that folder (".", "..", a leading dot). */
 export function safeTaskDirName(taskId) {
-  const name = String(taskId || 'unknown').replace(/[^A-Za-z0-9_.-]+/g, '_').slice(0, 80);
-  if (!/^[A-Za-z0-9_-]/.test(name) || name.includes('..')) throw new Error('Invalid task id');
+  const raw = String(taskId || 'unknown');
+  const name = raw.replace(/[^A-Za-z0-9_.-]+/g, '_').slice(0, 80);
+  // `..` is refused only as a whole segment of the raw id: `v1..2` is a plain name, `a/../b` climbs out.
+  if (!/^[A-Za-z0-9_-]/.test(name) || raw.includes('\0') || raw.split(/[\\/]/).includes('..')) throw new Error('Invalid task id');
   return name;
 }
 

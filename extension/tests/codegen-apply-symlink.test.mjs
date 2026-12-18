@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { applyCodegen } from '../agents/codegen-apply.mjs';
+import { applyCodegen, safeTaskDirName } from '../agents/codegen-apply.mjs';
 
 function setup() {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cga-')));
@@ -69,4 +69,14 @@ test('a repoPath through a symlink inside an allowed repo is refused when it poi
     files: [{ path: 'a.txt', content: 'x' }],
   }), /allow-list/);
   assert.deepEqual(fs.readdirSync(outside), []);
+});
+
+test('a task id with two dots inside a name is a plain folder; a dot segment is refused', () => {
+  assert.equal(safeTaskDirName('v1..2'), 'v1..2');
+  for (const bad of ['..', '../x', 'a/../b', 'a\\..\\b', '\0x']) {
+    assert.throws(() => safeTaskDirName(bad), /Invalid task id/, JSON.stringify(bad));
+  }
+  const { repo } = setup();
+  applyCodegen({ repoPath: repo, taskId: 'v1..2', allowedRepos: [repo], files: [{ path: 'a.txt', content: 'x' }] });
+  assert.equal(fs.readFileSync(path.join(repo, '.llmide-auto/v1..2/a.txt'), 'utf8'), 'x');
 });
