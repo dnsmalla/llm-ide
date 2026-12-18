@@ -85,6 +85,8 @@ export async function watchMrsOnce(d: MrWatchDeps): Promise<number> {
           }
           if (runId) {
             fixes[countKey] = { n: (fixes[countKey]?.n ?? 0) + 1, old: f.lastRecord.ship.url };
+            // Written now, not at the end: a quit before the loop finishes must not lose the old MR to close.
+            d.writeFixes(fixes);
             fixesChanged = true;
             d.notice(`The MR for "${item.title}" has a merge conflict: it is redone from the current base, and the old MR closes once the new one is open.`);
             n += 1;

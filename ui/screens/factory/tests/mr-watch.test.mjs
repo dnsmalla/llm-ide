@@ -110,6 +110,26 @@ test("a conflicting MR is redone by a fresh full run on the card, remembering th
   assert.equal(w.closed.length, 0, "nothing closes before the new MR exists");
 });
 
+test("the conflict redo is saved before the next card is checked, so a quit then still closes the old MR", async () => {
+  const other = { ...item, key: "issue:3", id: "3", title: "Other card", runIds: [] };
+  const fs = memFs({
+    "system/factory/items.json": JSON.stringify({ schemaVersion: 1, items: [item, other] }),
+    "system/loop-runs/index-2026-11.jsonl": JSON.stringify({ id: "e1", startedAt: "2026-11-12T09:00:00.000Z", factoryRunId: "r1" }) + "\n",
+    "system/loop-runs/2026-11/e1.json": JSON.stringify(record),
+  });
+  const w = deps(fs, conflicting());
+  const log = [];
+  w.d.writeFixes = (f) => { log.push(["writeFixes", JSON.stringify(f)]); Object.assign(w.fixes, f); };
+  w.d.live = () => { log.push(["live"]); return []; };
+  await watchMrsOnce(w.d);
+  const firstWrite = log.findIndex((e) => e[0] === "writeFixes");
+  const liveIndexes = log.flatMap((e, i) => (e[0] === "live" ? [i] : []));
+  assert.notEqual(firstWrite, -1, "the redo is written");
+  assert.ok(liveIndexes.length >= 2, "the second card is checked");
+  assert.ok(firstWrite < liveIndexes[1], "written before the second card is checked");
+  assert.deepEqual(JSON.parse(log[firstWrite][1]), { [KEY]: { n: 1, old: URL9 } });
+});
+
 test("a person's comment goes to rework; no conflict redo for a live run, an unknown mergeable or the limit; a bot comment does not stop one", async () => {
   const human = deps(project(), conflicting([{ author: "dinesh", body: "wait", at: "2026-11-12T11:00:00Z" }]));
   assert.equal(await watchMrsOnce(human.d), 1, "a person's comment goes to the existing rework, not a conflict redo");
