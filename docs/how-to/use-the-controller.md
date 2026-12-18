@@ -52,7 +52,7 @@ When a run had an agent step and the steps that ran have all finished, one more 
 
 There are two kinds of step. An agent step counts as a run step.
 
-- **Run steps** start work. A run step can start a loop of the project, with an optional task text or input folder. It can start a Factory run for a work item you describe. Issue runs are started from the Factory board, so a plan cannot start one. It can start an Auto Task that can be scheduled.
+- **Run steps** start work. A run step can start a loop of the project, with an optional task text or input folder. It can start a Factory run for a work item you describe. Issue runs are started from the Factory board, so a plan cannot start one. It can start an Auto Task that can be scheduled. It can merge a pull request or merge request that a Factory run of this project opened, but only as the **merge step** described below.
 - **Agent steps** run one assistant turn in a new Chat, in Execute mode, with your switched-on skills and MCP servers. The turn is capped by what is left of the run's cost limit. The turn asks for approval as the Chat does; the approval appears under the step on the Controller screen, and the step waits for your answer. The run's time limit keeps running while it waits, and an approval left unanswered expires after 15 minutes. **Open chat** shows the chat, read-only, during the run. An agent step is also given the run's goal and the results of the steps before it, as data it never obeys. An agent step edits the project directly, and Revert does not undo it.
 - **Setting steps** change one of the settings below (five can be set). Each setting has a key id, shown in code font below.
 
@@ -90,7 +90,23 @@ The Controller never sets these things, and there is no switch to turn that off.
 - Approvals of a loop's commands.
 - Deleting notes, chats, history or an account.
 
-The Controller itself never pushes, opens a merge request or merges anything, and it never approves commands. A Factory run it starts ends the way a Factory run started from the Factory page ends: when it succeeds, its branch is pushed and a draft merge request is opened. A loop run does so only if that loop's own setting is on. Nothing is merged without a person.
+The Controller itself never pushes or opens a merge request, and it never approves commands. A Factory run it starts ends the way a Factory run started from the Factory page ends: when it succeeds, its branch is pushed and a draft merge request is opened. A loop run does so only if that loop's own setting is on. The one thing it can merge is described next, and nothing else in the app merges.
+
+## Merging a merge request
+
+The Controller is the only part of the app that can merge a pull request (GitHub) or merge request (GitLab). The Factory never merges: you review the draft it opens, and you decide.
+
+A merge is its own run. Put the merge request's address in the goal, for example `Merge https://github.com/acme/web/pull/12`. The plan then has one merge step. It is allowed only when all of these hold:
+
+1. **Settings → Repositories → Merge MR / PR (Controller only)** is on for that provider. It is off by default, and a fresh install or an older saved setting leaves it off.
+2. The address is a github.com pull request or a gitlab.com merge request, and the repository is on your Issues board. Self-hosted GitLab is not supported.
+3. A Factory run of this project opened that merge request. The Controller does not merge one you opened by hand.
+4. The merge request is open and **not a draft**. Review it on GitHub or GitLab, mark it ready for review, then run the merge. If it is still a draft, the step stops and says so; nothing waits for you.
+5. **You approve it.** The step stops and shows the title, the branches, the commit, whether CI passed and the address, with **Merge** and **Don't merge** under the step. An answer left for 15 minutes counts as Don't merge. The run's time limit keeps running while it waits, and Stop works.
+
+The merge is made for exactly the commit you saw. If someone pushes to the branch after you approve, the provider refuses and the step fails with "The MR changed after you approved it; run the merge again." The provider's own rules (required checks, required reviews, conflicts) still decide whether it can merge, and the step says when it cannot. The source branch is kept, and the provider's default merge method is used.
+
+Don't merge, or an answer that expires, ends the run as stopped. The Controller does not ask the planner for another way to merge.
 
 ## While a run is going
 
