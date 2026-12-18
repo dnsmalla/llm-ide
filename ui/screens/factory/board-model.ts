@@ -422,6 +422,20 @@ export function autoRework(facts: ItemFacts, reworksSoFar: number): "closed" | "
   return null;
 }
 
+/** Automatic redo-from-the-current-base per card. Each one is a full paid run, so the limit is small. */
+export const AUTO_CONFLICT_LIMIT = 2;
+
+/**
+ * Whether a card whose open MR can no longer merge is redone from the current base by itself (a fresh run, a new MR;
+ * the old one is closed once the new one exists). A person who commented is involved, so that card is left to them,
+ * and nothing restarts while the card is live, interrupted, unreadable, or past the limit.
+ */
+export function autoConflict(facts: ItemFacts, fixesSoFar: number): boolean {
+  const s = facts.ship;
+  if (!s || facts.live || facts.interrupted || facts.shipStatusError || !facts.lastRecord?.ship || fixesSoFar >= AUTO_CONFLICT_LIMIT) return false;
+  return s.state === "open" && s.mergeable === "no" && !s.comments.some((c) => !c.bot);
+}
+
 export function sendBackAllowed(facts: ItemFacts): boolean {
   const s = facts.ship;
   return facts.worktreeExists && !facts.shipStatusError && s !== null && (s.ci === "failed" || s.comments.length > 0);

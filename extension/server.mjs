@@ -610,7 +610,11 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //   v189 — additive: each POST /kb/loop/ship-status ShipStatus gains `mergeable: 'yes' | 'no' | 'unknown'`, read from the
 //          PR/MR the status already fetches (no extra request); a closed or merged PR/MR, one the provider has not
 //          computed yet, or a GitLab MR that only needs a rebase is 'unknown', never 'no'. No route is added.
-const SERVER_API_VERSION = 189;
+//   v190 — POST /kb/loop/close-superseded { url, supersededBy } → { closed, reason? }, additive (feature auto_tasks, desktop
+//          host proof, class external.write, push switch applies): comments on and closes an open PR/MR the Factory redid on
+//          the current base because it conflicted. Only when both are open requests of one repository; nothing closes
+//          without its replacement.
+const SERVER_API_VERSION = 190;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
 const ALL_ENDPOINTS = [
@@ -639,6 +643,7 @@ const ALL_ENDPOINTS = [
   '/kb/tasks',
   '/kb/tasks/:id/run',
   '/kb/loop/ship',
+  '/kb/loop/close-superseded',
   '/kb/loop/ship-status',
   '/kb/loop/sync-base',
   '/kb/loop/lint-commit',
@@ -918,6 +923,7 @@ function rateLimitProfile(url, method) {
   if (url === '/kb/tasks')              return null;            // the catalog is a cheap read
   if (/^\/kb\/tasks\/(sources\.update|plan\.status)\/run$/.test(url)) return null;   // deterministic, no model
   if (url.startsWith('/kb/tasks'))       return 'agentTurn';   // an agent task run may call a model
+  if (url === '/kb/loop/close-superseded') return 'dispatch';  // two provider reads, one comment and one close
   if (url === '/kb/loop/ship')           return 'dispatch';   // one push + up to two outbound GitHub/GitLab calls
   if (url === '/kb/generate-plan')       return 'llm';
   if (url === '/kb/analyze-risks')       return 'llm';

@@ -13,6 +13,8 @@ import { sanitizeLine } from '../core/utils.mjs';
 import { scanForSecretsDetailed, scanForSecretsHits } from './github-pr.mjs';
 import { sha256Hex } from '../core/values.mjs';
 import { readOriginPin } from '../core/git-https-pin.mjs';
+import { parseGithubUrl } from './outcome-providers.mjs';
+import { parseGitlabMrUrl, pollRequest } from './factory-status.mjs';
 
 const RUN_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 // `factory/<run id>` (the Factory) or `loop/<loop slug>` (every other Loop: one branch, one worktree and one draft MR per
@@ -582,6 +584,49 @@ export async function createDraftMr({ glProject, glToken, title, source, target,
     body: JSON.stringify({ source_branch: source, target_branch: target, title: draftTitle, description: body, draft: true }),
   });
   return { url: data?.web_url, iid: data?.iid };
+}
+
+/** `{ provider, repo, id }` of a github.com PR or gitlab.com MR web URL, or null. */
+function requestRef(url) {
+  const gh = parseGithubUrl(url);
+  if (gh && gh.kind === 'pr') return { provider: 'github', repo: `${gh.owner}/${gh.repo}`, id: gh.number };
+  const gl = parseGitlabMrUrl(url);
+  return gl ? { provider: 'gitlab', repo: gl.project, id: gl.iid } : null;
+}
+
+/**
+ * Comments on, then closes, an open PR/MR that a newer one replaces (the Factory re-ran its work on the current base
+ * because the old one conflicted). Nothing closes without its successor: both must be open requests on the same
+ * repository, read from the provider just now. The comment goes first, so a failed close still explains itself.
+ * Throws `{ code: 'invalid_request' }` for URLs that are not two different requests of one repository, and
+ * `{ code: 'provider_error' }` when a provider call fails.
+ * @returns {Promise<{ closed: boolean, reason?: 'not_open' | 'replacement_not_open' }>}
+ */
+export async function closeSuperseded({ url, supersededBy, token }) {
+  const old = requestRef(url);
+  const next = requestRef(supersededBy);
+  if (!old || !next || old.provider !== next.provider || old.repo.toLowerCase() !== next.repo.toLowerCase() || old.id === next.id) {
+    throw shipError('invalid_request', 'Both URLs must be different pull or merge requests of the same repository.');
+  }
+  const creds = { [old.provider]: { token } };
+  const [oldNow, nextNow] = await Promise.all([pollRequest(url, { creds }), pollRequest(supersededBy, { creds })]).catch(() => {
+    throw shipError('provider_error', 'The requests could not be read.');
+  });
+  if (oldNow.state !== 'open') return { closed: false, reason: 'not_open' };
+  if (nextNow.state !== 'open') return { closed: false, reason: 'replacement_not_open' };
+  const note = `Superseded by ${supersededBy}: this one had a merge conflict with its target branch, so the Factory redid the work on the current base. Closing this one.`;
+  if (old.provider === 'github') {
+    const json = { ...githubHeaders(token), 'Content-Type': 'application/json' };
+    const base = `${API.github.base}/repos/${old.repo}`;
+    await providerJson('github', `${base}/issues/${old.id}/comments`, { method: 'POST', headers: json, body: JSON.stringify({ body: note }) });
+    await providerJson('github', `${base}/pulls/${old.id}`, { method: 'PATCH', headers: json, body: JSON.stringify({ state: 'closed' }) });
+  } else {
+    const json = { ...gitlabHeaders(token), 'Content-Type': 'application/json' };
+    const base = `${API.gitlab.base}/projects/${encodeURIComponent(old.repo)}/merge_requests/${old.id}`;
+    await providerJson('gitlab', `${base}/notes`, { method: 'POST', headers: json, body: JSON.stringify({ body: note }) });
+    await providerJson('gitlab', base, { method: 'PUT', headers: json, body: JSON.stringify({ state_event: 'close' }) });
+  }
+  return { closed: true };
 }
 
 /** The branch a worktree is on, or '' when git cannot say. */

@@ -19,7 +19,7 @@ import { autoShipKind, decodeWorktreeDiff } from "./ship-model.ts";
 import { setRunRecordAutoShip, setRunRecordShip } from "./history.ts";
 import { issueTarget, issueTrail, runSummaryBody, type IssueTrail, type TrailDeps } from "./issue-trail.ts";
 import { autoShipRun } from "../../factory/auto-ship.ts";
-import { readReworkCounts, watchMrsOnce, writeReworkCounts } from "../../factory/mr-watch.ts";
+import { readConflictFixes, readReworkCounts, watchMrsOnce, writeConflictFixes, writeReworkCounts } from "../../factory/mr-watch.ts";
 import { autoResumeOnce, readAutoResumed, writeAutoResumed } from "../../factory/auto-resume.ts";
 import { NOTE } from "../../factory/columns.ts";
 import { isFactoryLoop } from "./factory.ts";
@@ -286,6 +286,13 @@ function installMrWatch(hostFs: ReturnType<typeof createHostFs>, activeProject: 
       },
       readCounts: readReworkCounts,
       writeCounts: writeReworkCounts,
+      readFixes: readConflictFixes,
+      writeFixes: writeConflictFixes,
+      closeSuperseded: async (url, supersededBy) => {
+        const r = await core.requestRaw("/kb/loop/close-superseded", { method: "POST", body: { url, supersededBy }, timeoutMs: 30_000 });
+        const body = r.body as { closed?: unknown; reason?: unknown } | null;
+        return r.status === 200 && (body?.closed === true || body?.reason === "not_open");
+      },
       start: startRun,
       notice: postRunNotice,
     }).finally(() => { busy = false; });

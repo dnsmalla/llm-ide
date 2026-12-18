@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  ACTION_LABELS, EMPTY_FACTS, laneFor, cleanupPlan, formatDuration, nextCardKey, progressLabel, stageTimeline, STATUS_REFRESH_MS, actionsFor, assembleFacts, buildBoard, buildLanes, visibleLanes, LANE_PAGE, openIssueCard, markerStage, boardSummary, cardTone, chunkShipRequests, loopbackTitle,
+  ACTION_LABELS, EMPTY_FACTS, laneFor, cleanupPlan, formatDuration, nextCardKey, progressLabel, stageTimeline, STATUS_REFRESH_MS, actionsFor, autoConflict, AUTO_CONFLICT_LIMIT, assembleFacts, buildBoard, buildLanes, visibleLanes, LANE_PAGE, openIssueCard, markerStage, boardSummary, cardTone, chunkShipRequests, loopbackTitle,
   decodeWorktreeList, factoryAnchor, focusKeyFromAnchor, lastKnownFrom, latestRecords, otherProjectsNote, safeRequestUrl, requestLink,
   shipRequestsFor, toWorkItem, foreignCommits, outputEditedSignals,
 } from "../board-model.ts";
@@ -542,4 +542,21 @@ test("requestLink labels an MR from its URL and refuses unsafe ones", () => {
   assert.equal(requestLink("https://gitlab.com/g/p").label, "Open merge request");
   assert.equal(requestLink("http://gitlab.com/g/p/-/merge_requests/1"), null);
   assert.equal(requestLink(null), null);
+});
+
+test("autoConflict: an open, conflicting MR with no person involved, nothing live and under the limit", () => {
+  const status = (over = {}) => ({ url: "https://github.com/a/b/pull/1", state: "open", ci: "success", ciSummary: null, mergeable: "no", comments: [], ...over });
+  const facts = (ship, over = {}) => ({ ...EMPTY_FACTS, lastRecord: { ...rec("r1"), ship: { provider: "github", url: "https://github.com/a/b/pull/1" } }, ship, ...over });
+  assert.equal(autoConflict(facts(status()), 0), true);
+  assert.equal(autoConflict(facts(status({ comments: [{ author: "bot", body: "x", at: "2026-11-09T10:00:00Z", bot: true }] })), 0), true, "a bot comment does not count as a person");
+  assert.equal(autoConflict(facts(status({ comments: [{ author: "dinesh", body: "x", at: "2026-11-09T10:00:00Z" }] })), 0), false, "a person is involved");
+  assert.equal(autoConflict(facts(status({ mergeable: "unknown" })), 0), false);
+  assert.equal(autoConflict(facts(status({ mergeable: "yes" })), 0), false);
+  assert.equal(autoConflict(facts(status({ state: "merged" })), 0), false);
+  assert.equal(autoConflict(facts(status({ state: "closed" })), 0), false);
+  assert.equal(autoConflict(facts(status()), AUTO_CONFLICT_LIMIT), false, "past the limit");
+  assert.equal(autoConflict(facts(status(), { interrupted: true }), 0), false);
+  assert.equal(autoConflict(facts(status(), { shipStatusError: true }), 0), false);
+  assert.equal(autoConflict(facts(null), 0), false);
+  assert.equal(autoConflict({ ...facts(status()), lastRecord: rec("r1") }, 0), false, "no MR on the record");
 });

@@ -9,7 +9,7 @@ info:
   description: "Multi-user, self-hostable backend for the LLM-IDE conversation-driven\nproject system.  Every state-mutating endpoint requires a JWT access\ntoken; data is scoped per user (tenant) at the SQL layer.\n"
   license:
     name: "MIT"
-  x-api-version: 189
+  x-api-version: 190
 servers:
   - url: "https://{host}"
     variables:
@@ -12261,6 +12261,43 @@ paths:
                 oneOf:
                   - "$ref": "#/components/schemas/Error"
                   - "$ref": "#/components/schemas/FeatureDisabled"
+  /kb/loop/close-superseded:
+    post:
+      tags:
+        - "live-loop-misc"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: "object"
+              required:
+                - "url"
+                - "supersededBy"
+              properties:
+                url:
+                  type: "string"
+                  description: "The open github.com PR or gitlab.com MR to close (at most 500 characters)"
+                supersededBy:
+                  type: "string"
+                  description: "The open PR/MR of the same repository that replaces it"
+      responses:
+        "200":
+          description: "closed is true after the old request got its comment and was closed; false (nothing changed) when it was no longer open or its replacement is not open."
+          content:
+            application/json:
+              schema:
+                type: "object"
+                required:
+                  - "closed"
+                properties:
+                  closed:
+                    type: "boolean"
+                  reason:
+                    type: "string"
+                    enum:
+                      - "not_open"
+                      - "replacement_not_open"
   /kb/loop/improve/decide:
     post:
       tags:

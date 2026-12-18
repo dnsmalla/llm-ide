@@ -15,6 +15,7 @@ process.env.LLMIDE_DB_PATH = DB;
 for (const s of ['', '-wal', '-shm']) { try { fs.unlinkSync(DB + s); } catch { /* ok */ } }
 
 const { parseGitlabMrUrl, pollRequest, MAX_SHIP_STATUS_REQUESTS } = await import('../agents/factory-status.mjs');
+const { closeSuperseded } = await import('../agents/factory-ship.mjs');
 const { handleLoopAgentRoutes } = await import('../routes/loop-agent.mjs');
 const { _setPinnedFetchForTests } = await import('../server/pinned-fetch.mjs');
 const { getDb, closeDb } = await import('../kb/db.mjs');
@@ -203,6 +204,73 @@ test('gitlab: mergeable prefers detailed_merge_status over the legacy merge_stat
   try {
     assert.equal((await pollRequest('https://gitlab.com/g/p/-/merge_requests/5')).mergeable, 'unknown', 'a merged MR is never read as conflicted');
   } finally { _setPinnedFetchForTests(null); }
+});
+
+/** A provider fake that also records method and body, and answers a request's state from `states` (by path). */
+function writableProvider(states) {
+  const calls = [];
+  _setPinnedFetchForTests(async (url, init = {}) => {
+    const u = new URL(String(url));
+    const method = init.method || 'GET';
+    if (method !== 'GET') { calls.push({ method, path: u.pathname, body: JSON.parse(init.body) }); return json(200, {}); }
+    const key = u.origin + u.pathname;
+    if (key in states) return json(200, states[key]);
+    if (/\/(check-runs|status|comments|commits|notes)$/.test(u.pathname)) return json(200, u.pathname.endsWith('check-runs') ? { check_runs: [] } : []);
+    return json(404, {});
+  });
+  return calls;
+}
+
+test('closeSuperseded: comments on then closes an open GitHub PR whose open replacement exists', async () => {
+  const calls = writableProvider({
+    'https://api.github.com/repos/o/r/pulls/8': { state: 'open', merged: false, head: { sha: SHA } },
+    'https://api.github.com/repos/o/r/pulls/9': { state: 'open', merged: false, head: { sha: SHA } },
+  });
+  try {
+    const out = await closeSuperseded({ url: 'https://github.com/o/r/pull/8', supersededBy: 'https://github.com/o/r/pull/9', token: 't' });
+    assert.deepEqual(out, { closed: true });
+    assert.deepEqual(calls.map((c) => `${c.method} ${c.path}`), ['POST /repos/o/r/issues/8/comments', 'PATCH /repos/o/r/pulls/8']);
+    assert.match(calls[0].body.body, /pull\/9/);
+    assert.deepEqual(calls[1].body, { state: 'closed' });
+  } finally { _setPinnedFetchForTests(null); }
+});
+
+test('closeSuperseded: GitLab notes then closes with state_event', async () => {
+  const calls = writableProvider({
+    'https://gitlab.com/api/v4/projects/g%2Fp/merge_requests/5': { state: 'opened' },
+    'https://gitlab.com/api/v4/projects/g%2Fp/merge_requests/6': { state: 'opened' },
+  });
+  try {
+    assert.deepEqual(await closeSuperseded({ url: 'https://gitlab.com/g/p/-/merge_requests/5', supersededBy: 'https://gitlab.com/g/p/-/merge_requests/6', token: 't' }), { closed: true });
+    assert.deepEqual(calls.map((c) => `${c.method} ${c.path}`), ['POST /api/v4/projects/g%2Fp/merge_requests/5/notes', 'PUT /api/v4/projects/g%2Fp/merge_requests/5']);
+    assert.deepEqual(calls[1].body, { state_event: 'close' });
+  } finally { _setPinnedFetchForTests(null); }
+});
+
+test('closeSuperseded: nothing is written when the old one is not open or the replacement is not open', async () => {
+  const gh = (o, n) => ({ 'https://api.github.com/repos/o/r/pulls/8': o, 'https://api.github.com/repos/o/r/pulls/9': n });
+  const open = { state: 'open', merged: false, head: { sha: SHA } };
+  const args = { url: 'https://github.com/o/r/pull/8', supersededBy: 'https://github.com/o/r/pull/9', token: 't' };
+  for (const [states, reason] of [[gh({ state: 'closed', merged: true, head: { sha: SHA } }, open), 'not_open'], [gh(open, { state: 'closed', merged: false, head: { sha: SHA } }), 'replacement_not_open']]) {
+    const calls = writableProvider(states);
+    try {
+      assert.deepEqual(await closeSuperseded(args), { closed: false, reason });
+      assert.equal(calls.length, 0);
+    } finally { _setPinnedFetchForTests(null); }
+  }
+});
+
+test('closeSuperseded: refuses two URLs that are not different requests of one repository', async () => {
+  const bad = [
+    ['https://github.com/o/r/pull/8', 'https://github.com/o/r/pull/8'],
+    ['https://github.com/o/r/pull/8', 'https://github.com/o/other/pull/9'],
+    ['https://github.com/o/r/pull/8', 'https://gitlab.com/g/p/-/merge_requests/9'],
+    ['https://github.com/o/r/issues/8', 'https://github.com/o/r/pull/9'],
+    ['https://evil.example/o/r/pull/8', 'https://github.com/o/r/pull/9'],
+  ];
+  for (const [url, supersededBy] of bad) {
+    await assert.rejects(closeSuperseded({ url, supersededBy, token: 't' }), (e) => e.code === 'invalid_request', url + ' ' + supersededBy);
+  }
 });
 
 test('401 from provider returns unauthorized without echoing the token', async () => {

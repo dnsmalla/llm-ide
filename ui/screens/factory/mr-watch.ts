@@ -3,9 +3,9 @@
 import type { FsApi } from "../explorer/fs";
 import { repoPrefixFor } from "#loop-core/worktree-run.ts";
 import type { LiveRun } from "#loop-core/run-manager.ts";
-import { assembleFacts, autoRework, latestRecords, shipRequestsFor, type WorktreeInfo } from "./board-model.ts";
+import { assembleFacts, autoConflict, autoRework, latestRecords, shipRequestsFor, type WorktreeInfo } from "./board-model.ts";
 import type { ShipStatus } from "./columns.ts";
-import { readItems } from "./items.ts";
+import { attachRun, readItems } from "./items.ts";
 import { rework, type StartRunFn } from "./send-back.ts";
 
 export interface MrWatchDeps {
@@ -17,12 +17,20 @@ export interface MrWatchDeps {
   shipStatus(requests: { url: string; since: string }[]): Promise<ReadonlyMap<string, ShipStatus | "error">>;
   readCounts(): Record<string, number>;
   writeCounts(counts: Record<string, number>): void;
+  /** Conflict redo state per card: how many redos started, and the old MR to close once the new one is open. */
+  readFixes(): Record<string, ConflictFix>;
+  writeFixes(fixes: Record<string, ConflictFix>): void;
+  /** POST /kb/loop/close-superseded; true when the old MR is closed or already was, false when it must be retried. */
+  closeSuperseded(oldUrl: string, newUrl: string): Promise<boolean>;
   start: StartRunFn;
   notice(message: string): void;
 }
 
+export interface ConflictFix { n: number; old: string | null }
+
 // One restart per run record, process-wide: a later check of the same MR state must not start it again.
 const restarted = new Set<string>();
+const conflictStarted = new Set<string>();
 
 /** One check of the open project's MRs. Returns how many cards restarted. Never throws. */
 export async function watchMrsOnce(d: MrWatchDeps): Promise<number> {
@@ -41,13 +49,41 @@ export async function watchMrsOnce(d: MrWatchDeps): Promise<number> {
       if (r?.status === "ok") interrupted.add(runId);
     }
     const counts = d.readCounts();
+    const fixes = d.readFixes();
+    let fixesChanged = false;
     let changed = false;
     let n = 0;
     for (const item of items) {
       const f = assembleFacts(item, { projectRoot: root, live: d.live() as LiveRun[], records, worktrees: worktrees as ReadonlyMap<string, unknown>, interrupted, ship, lastKnown: new Map() });
       // Keyed by project too: the same issue can be a card in two projects.
       const countKey = `${root}\u0000${item.key}`;
+      if (f.ship?.state === "merged" && fixes[countKey]) { delete fixes[countKey]; fixesChanged = true; }
       if (f.ship?.state === "merged" && counts[countKey]) { delete counts[countKey]; changed = true; continue; }
+      // A redo opened its own MR: the old conflicting one can go. It closes only after the new one exists, so a redo
+      // that failed leaves the old MR alone.
+      const fix = fixes[countKey];
+      const newUrl = f.lastRecord?.ship?.url;
+      if (fix?.old && newUrl && newUrl !== fix.old && (await d.closeSuperseded(fix.old, newUrl).catch(() => false))) {
+        fixes[countKey] = { n: fix.n, old: null };
+        fixesChanged = true;
+        d.notice(`"${item.title}" was redone on the current base; the old merge-conflicted MR is closed.`);
+      }
+      if (autoConflict(f, fixes[countKey]?.n ?? 0) && f.lastRecord?.ship) {
+        const key = `${root}\u0000${item.key}\u0000${f.lastRecord.entry?.id ?? ""}`;
+        if (!conflictStarted.has(key)) {
+          conflictStarted.add(key);
+          let runId: string | null = null;
+          try { runId = d.start(root, item, "full"); } catch { conflictStarted.delete(key); }
+          if (runId) {
+            await attachRun(fs, item.key, runId).catch(() => undefined);
+            fixes[countKey] = { n: (fixes[countKey]?.n ?? 0) + 1, old: f.lastRecord.ship.url };
+            fixesChanged = true;
+            d.notice(`The MR for "${item.title}" has a merge conflict: it is redone from the current base, and the old MR closes once the new one is open.`);
+            n += 1;
+            continue;
+          }
+        }
+      }
       const reason = autoRework(f, counts[countKey] ?? 0);
       const once = `${root}\u0000${item.key}\u0000${f.lastRecord?.entry?.id ?? ""}`;
       if (!reason || !f.ship || restarted.has(once)) continue;
@@ -65,6 +101,7 @@ export async function watchMrsOnce(d: MrWatchDeps): Promise<number> {
       n += 1;
     }
     if (changed) d.writeCounts(counts);
+    if (fixesChanged) d.writeFixes(fixes);
     return n;
   } catch {
     return 0;
@@ -86,4 +123,24 @@ export function writeReworkCounts(counts: Record<string, number>): void {
   try { globalThis.localStorage?.setItem(REWORKS_KEY, JSON.stringify(counts)); } catch { /* the once-per-record guard still holds */ }
 }
 
-export function _resetMrWatchForTests(): void { restarted.clear(); }
+const FIXES_KEY = "llmide.factory.conflict-fixes";
+
+/** Conflict redos per card, kept across app restarts so the limit and the pending close hold. Unreadable storage reads as none. */
+export function readConflictFixes(): Record<string, ConflictFix> {
+  try {
+    const raw: unknown = JSON.parse(globalThis.localStorage?.getItem(FIXES_KEY) ?? "{}");
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+    const out: Record<string, ConflictFix> = {};
+    for (const [k, v] of Object.entries(raw)) {
+      const row = v as { n?: unknown; old?: unknown } | null;
+      if (row && typeof row.n === "number" && Number.isFinite(row.n)) out[k] = { n: row.n, old: typeof row.old === "string" ? row.old : null };
+    }
+    return out;
+  } catch { return {}; }
+}
+
+export function writeConflictFixes(fixes: Record<string, ConflictFix>): void {
+  try { globalThis.localStorage?.setItem(FIXES_KEY, JSON.stringify(fixes)); } catch { /* the once-per-record guard still holds */ }
+}
+
+export function _resetMrWatchForTests(): void { restarted.clear(); conflictStarted.clear(); }
