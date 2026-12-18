@@ -10,7 +10,10 @@ import { fileURLToPath } from "node:url";
 
 const REPO = resolve(fileURLToPath(new URL("../../../../", import.meta.url)));
 const ROUTE = "/kb/loop/merge";
-const ROOTS = ["ui", "web", "extension", "loop-kit/packages", "desktop/src-tauri/src", "desktop/workspace-core/src", "desktop/workspace-helper/src", "ios_app"];
+// Every folder with code that could call the core: app code, scripts, the submodules' code. Test folders are skipped on
+// purpose (a test names the route to check it); a route built up from pieces would evade a text scan, which is why the
+// route also needs the desktop's host proof.
+const ROOTS = ["ui", "web", "extension", "loop-kit/packages", "desktop/src-tauri/src", "desktop/workspace-core/src", "desktop/workspace-helper/src", "ios_app", "scripts", "graph-kit", ".skills"];
 const SKIP_DIRS = new Set(["node_modules", "dist", "target", ".git", "tests", "test", "__tests__", "fixtures"]);
 const SOURCE = /\.(?:ts|tsx|mjs|js|rs|swift)$/;
 const ALLOWED = new Set([

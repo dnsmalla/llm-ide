@@ -240,3 +240,16 @@ test("preview keeps every gate: host proof, a valid URL, and a repository on the
     assert.equal(seen.length, 0);
   } finally { _setPinnedFetchForTests(null); }
 });
+
+test("a SHA-256 commit (64 hex) is a valid sha; any other length is refused", async () => {
+  reset();
+  const u = user("sha256");
+  seed(u);
+  const seen = fakeProvider({ state: { head: { sha: "e".repeat(64), ref: "factory/r1" } } });
+  try {
+    assert.equal((await call(u, { url: GH_URL, sha: "e".repeat(64) })).status, 200);
+    assert.equal((await call(u, { url: GH_URL, sha: "e".repeat(63) })).body.error.code, "VALIDATION_FAILED");
+    assert.equal((await call(u, { url: GH_URL, sha: "E".repeat(40) })).body.error.code, "VALIDATION_FAILED", "lower-case hex only");
+    assert.deepEqual(merges(seen).map((c) => c.body), [{ sha: "e".repeat(64) }]);
+  } finally { _setPinnedFetchForTests(null); }
+});

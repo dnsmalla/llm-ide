@@ -14,7 +14,7 @@ import { safeAudit, clientIp, fail } from '../server/route-http.mjs';
 import { NAME, repoOnBoard } from '../server/issue-writer.mjs';
 import { parseMrUrl, readMr, mergeMr } from '../agents/mr-merge.mjs';
 
-const SHA_RE = /^[0-9a-f]{40}$/;
+const SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/; // SHA-1 or SHA-256 repositories
 const MAX_URL = 500;
 
 /** POST /kb/loop/merge. false for anything else (the caller keeps dispatching). */
@@ -40,7 +40,7 @@ export async function handleLoopMergeRoutes(req, res, { userId } = {}) {
   const target = typeof raw?.url === 'string' && raw.url.length <= MAX_URL ? parseMrUrl(raw.url) : null;
   if (!target) return fail(res, 400, 'VALIDATION_FAILED', 'url must be a github.com pull request or gitlab.com merge request URL');
   const preview = raw.preview === true;
-  if (!preview && (typeof raw.sha !== 'string' || !SHA_RE.test(raw.sha))) return fail(res, 400, 'VALIDATION_FAILED', 'sha must be the 40-character head commit of the MR');
+  if (!preview && (typeof raw.sha !== 'string' || !SHA_RE.test(raw.sha))) return fail(res, 400, 'VALIDATION_FAILED', 'sha must be the head commit of the MR (40 or 64 lower-case hex characters)');
   const { provider, repo, number } = target;
   const resource = `${provider}:${repo}#${number}`;
   if (!repoOnBoard(userId, provider, repo)) {

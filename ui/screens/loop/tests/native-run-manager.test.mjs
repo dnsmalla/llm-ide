@@ -1457,6 +1457,8 @@ test("a failed attach does not count as a failed start", async () => {
   assert.deepEqual(started, { runIds: ["run-1"], notStarted: [] });
 });
 
+/** A work item that is a hosted issue (provider + repo), so a no-change run has an issue to close. */
+const issueItem = (n) => ({ ...item(n), provider: "github", repo: "o/r" });
 const NO_CHANGE = { ...PASSED, passed: false, statusSummary: "nothing to do: Already fixed.", planNoChange: "Already fixed." };
 
 test("no-change: in Auto the issue is closed at once and nothing ships", async () => {
@@ -1480,8 +1482,9 @@ test("no-change: in Human the run is held with the finding and nothing is closed
   setup({
     loadFactoryLoop: async () => ({ ...FACTORY_LOOP, config: { ...structuredClone(FACTORY_LOOP.config), reviewMode: "human" } }),
     closeNoChange: async (e) => { closes.push(e); return { line: "closed", done: true }; },
+    repoForSlug: () => "",
   });
-  const a = rm.startRun("/p", item(1), "full");
+  const a = rm.startRun("/p", issueItem(1), "full");
   await settle();
   await finish(a, NO_CHANGE);
   const rec = world.records.at(-1).record;
@@ -1533,4 +1536,29 @@ test("no-change: Approve close keeps the hold when the comment or the close did 
   });
   await rm.closeHeldRun("/p", item(9), facts);
   assert.match(marks.filter(([k]) => k === "write").at(-1)[2], /"issueClosed"/);
+});
+
+test("no-change: in Human a work item that is not a hosted issue does not wait: there is nothing to close", async () => {
+  setup({
+    loadFactoryLoop: async () => ({ ...FACTORY_LOOP, config: { ...structuredClone(FACTORY_LOOP.config), reviewMode: "human" } }),
+    closeNoChange: async () => ({ line: "", done: true }),
+  });
+  const a = rm.startRun("/p", item(1), "full");
+  await settle();
+  await finish(a, NO_CHANGE);
+  const rec = world.records.at(-1).record;
+  assert.equal(rec.statusCode, "no_change");
+  assert.equal(rec.awaitingClose, undefined);
+});
+
+test("no-change: an Approve close whose close throws says so and keeps the hold, so it can be tried again", async () => {
+  const writes = [];
+  setup({
+    closeNoChange: async () => { throw new Error("socket hang up"); },
+    fsFor: (root) => ({ root, async read() { return { status: "ok", text: "{}", hash: "h" }; }, async write(path, text) { writes.push(text); return { path, hash: "h2" }; } }),
+  });
+  const facts = { runId: "r9", entry: { id: "e1", startedAt: "2026-11-09T10:00:00Z" }, statusCode: "awaiting_review", awaitingClose: { finding: "x" } };
+  assert.equal(await rm.closeHeldRun("/p", issueItem(9), facts), "The issue could not be closed: socket hang up");
+  assert.equal(writes.length, 0, "the record is not marked closed");
+  assert.equal(await rm.closeHeldRun("/p", issueItem(9), facts), "The issue could not be closed: socket hang up", "not stuck as already closing");
 });

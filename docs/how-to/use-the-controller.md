@@ -100,7 +100,7 @@ A merge is its own run. Put the merge request's address in the goal, for example
 
 1. **Settings → Repositories → Merge MR / PR (Controller only)** is on for that provider. It is off by default, and a fresh install or an older saved setting leaves it off.
 2. The address is a github.com pull request or a gitlab.com merge request, and the repository is on your Issues board. Self-hosted GitLab is not supported.
-3. A Factory run of this project opened that merge request. The Controller does not merge one you opened by hand.
+3. A Factory run of this project opened that merge request, and it is one of the project's newest 100 runs. The Controller does not merge one you opened by hand.
 4. The merge request is open and **not a draft**. Review it on GitHub or GitLab, mark it ready for review, then run the merge. If it is still a draft, the step stops and says so; nothing waits for you.
 5. **You approve it.** The step stops and shows the title, the branches, the commit, whether CI passed and the address, with **Merge** and **Don't merge** under the step. An answer left for 15 minutes counts as Don't merge. The run's time limit keeps running while it waits, and Stop works.
 

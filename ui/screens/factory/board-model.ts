@@ -54,6 +54,9 @@ export const ACTION_LABELS: Readonly<Record<CardAction, string>> = { start: "Sta
 export const SOURCE_LABELS: Readonly<Record<WorkItemRecord["source"], string>> = { issue: "Issue", spec: "Spec", text: "Text" };
 export const EMPTY_FACTS: ItemFacts = { live: null, lastRecord: null, worktreeExists: false, ship: null, shipStatusError: false, lastKnownColumn: null };
 
+/** Done cards that never had an MR (a Plan no-change run, or a run that needed no change): Discard is their only action. */
+const NO_MR_DONE: ReadonlySet<string> = new Set([NOTE.nothingToDo, NOTE.noChange]);
+
 /** The actions a card in this column offers (the spec's table; `note` refines the needs-you cases). */
 export function actionsFor(column: Column, note: string | null, process: { intake?: boolean } = {}): CardAction[] {
   // A process without an Intake step cannot run intake: the action is not offered (the run manager refuses it too).
@@ -83,7 +86,7 @@ export function actionsFor(column: Column, note: string | null, process: { intak
       return ["resume", "openDiff", "discard"];
     case "readyToShip": return ["openDiff", "ship", "discard"];
     case "shipped": return ["openRequest", "openDiff"];
-    case "done": return note === NOTE.nothingToDo || note === NOTE.noChange ? ["discard"] : ["openRequest", "discard"];
+    case "done": return note !== null && NO_MR_DONE.has(note) ? ["discard"] : ["openRequest", "discard"];
   }
 }
 
@@ -93,7 +96,7 @@ export function actionsFor(column: Column, note: string | null, process: { intak
  * unrelated CI failure or review comment stays even when the same MR also conflicts. Discard stays out on purpose,
  * except on a "Nothing to do" card (a Plan no-change run has no MR), where Discard is its only action. */
 function doneActions(note: string | null, s: ShipStatus | null): CardAction[] {
-  if (note === NOTE.nothingToDo || note === NOTE.noChange) return ["discard"];
+  if (note !== null && NO_MR_DONE.has(note)) return ["discard"];
   if (s && (s.ci === "failed" || s.comments.length > 0)) return ["sendBack", "openDiff"];
   return note === NOTE.conflict ? ["openDiff"] : [];
 }
