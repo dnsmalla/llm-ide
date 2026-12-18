@@ -189,6 +189,11 @@ const SKIP_RULES = [
     when: (fx) => fx.endpoint === 'POST /kb/loop/sync-base' && fx.response?.error?.code !== 'HOST_PROOF_REQUIRED',
   },
   {
+    // Same gate as Ship: only the HOST_PROOF_REQUIRED row replays without the bus host proof.
+    why: 'Loop close-superseded: needs the bus host proof and a provider token; covered by tests/factory-status.test.mjs',
+    when: (fx) => fx.endpoint === 'POST /kb/loop/close-superseded' && fx.response?.error?.code !== 'HOST_PROOF_REQUIRED',
+  },
+  {
     // A channel exists only while an agent step that sent it runs (a real model turn), so a pending ask, an answer and a
     // second run on a channel in use cannot be replayed; the 400 and 404 rows replay live.
     why: 'Loop in-step checks: need a running agent step with a check channel; covered by tests/loop-agent.test.mjs',
