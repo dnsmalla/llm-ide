@@ -155,6 +155,8 @@ async function startTarget(d: TargetDeps, target: RunTarget, signal: AbortSignal
       return { runId: r.runIds[0] };
     });
   }
+  // NOTE: a merge step is run by mergeStep (Task 4); until then it must never fall through to the free-text Factory run below.
+  if (target.kind === "merge") return failed("Merging from the Controller is not available in this build.");
   const { title, body } = target;
   return waitFor(d, signal, async () => {
     const r = await d.startTextRun(d.projectRoot, title, body);

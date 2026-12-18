@@ -221,7 +221,7 @@ test("the planner is not offered factoryIssue", async () => {
   const { PLAN_SCHEMA } = await import("../engine/plan.ts");
   const { PROMPTS } = await import("../../tasks/prompts.generated.ts");
   const kinds = PLAN_SCHEMA.properties.steps.items.properties.target.properties.kind.enum;
-  assert.deepEqual(kinds, ["loop", "factory", "task", "agent"]);
+  assert.deepEqual(kinds, ["loop", "factory", "task", "agent", "merge"]);
   assert.equal(PROMPTS["controller.plan"].includes("factoryIssue"), false);
 });
 
@@ -348,4 +348,12 @@ test("the earlier-attempt and goal-check step sections are capped, oldest steps 
   assert.ok(verifyMessage({ goal: "g", summary: "s", steps }).length < 40000);
   const m = plannerMessage(input({ again: { steps, failure: "f", room: 5 } }));
   assert.ok(sectionBody(m, "Earlier attempt (data)").includes("oldest steps are left out"));
+});
+
+test("merge: the planner prompt tells the planner the merge target exists, needs a URL from the goal, and a person approves it", async () => {
+  const { PROMPTS } = await import("../../tasks/prompts.generated.ts");
+  const prompt = PROMPTS["controller.plan"];
+  assert.match(prompt, /`merge`/);
+  assert.match(prompt, /url/i);
+  assert.match(prompt, /person approves/i);
 });

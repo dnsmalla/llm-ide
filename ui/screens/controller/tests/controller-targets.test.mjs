@@ -316,3 +316,16 @@ test("a thrown run whose error arrives before its id is returned still fails wit
 test("an Auto Task step carries the spend of the run it made", async () => {
   assert.deepEqual(await world({ task: { ok: true, summary: "done", costUsd: 0.25 } }).start({ kind: "task", taskId: "review.code" }, new AbortController().signal), { ok: true, note: "done", runId: null, costUsd: 0.25 });
 });
+
+test("merge: a merge target never falls through to the free-text Factory path", async () => {
+  const w = world();
+  const ac = new AbortController();
+  // Aborted after a tick, so a step that wrongly started a run and waits for it ends here instead of hanging the test.
+  const p = w.start({ kind: "merge", url: "https://github.com/o/r/pull/5" }, ac.signal);
+  await tick();
+  ac.abort();
+  const out = await p;
+  assert.equal(out.ok, false);
+  assert.equal(w.calls.includes("startTextRun"), false, "no Factory run is started for a merge step");
+  assert.equal(w.calls.includes("startRun"), false);
+});

@@ -35,3 +35,23 @@ test("the agent kind is in the plan schema", () => {
   assert.ok(target.properties.kind.enum.includes("agent"));
   assert.equal(target.properties.prompt.type, "string");
 });
+
+const mergeTarget = (url) => ({ type: "run", title: "m", target: { kind: "merge", url } });
+
+test("merge: decodes a merge step with an MR/PR url", () => {
+  const step = mergeTarget("https://github.com/o/r/pull/5");
+  assert.deepEqual(decodePlan({ summary: "s", steps: [step] }), { summary: "s", steps: [step] });
+});
+
+test("merge: a merge target without a non-empty string url is not a plan", () => {
+  for (const target of [{ kind: "merge" }, { kind: "merge", url: "" }, { kind: "merge", url: 5 }]) {
+    assert.equal(decodePlan({ summary: "s", steps: [{ type: "run", title: "t", target }] }), null);
+  }
+});
+
+test("merge: the plan schema offers the merge kind and a url field", () => {
+  const target = PLAN_SCHEMA.properties.steps.items.properties.target;
+  assert.ok(target.properties.kind.enum.includes("merge"));
+  assert.deepEqual(target.properties.url, { type: "string" });
+  assert.ok(JSON.stringify(PLAN_SCHEMA).length <= 16384);
+});

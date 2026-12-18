@@ -9,11 +9,14 @@ A plan has a `summary` and a list of `steps`. Each step is one of two types:
   - `factory`: starts a new Factory run. Fields: `title` and `body`.
   - `task`: runs an Auto Task. Field: `taskId`.
   - `agent`: runs one assistant turn in a new Chat, with the listed skills and MCP servers. Field: `prompt`.
+  - `merge`: merges a pull request or merge request that a Factory run of this project opened. Field: `url`, the URL of that pull request or merge request, which the goal must contain.
 - `data` sets one setting. Fields: `type` "data", `title`, `key` and `value`. A `value` is JSON.
 
 Only the loops, Auto Tasks, data keys, skills and MCP servers listed in the input exist. A step that names anything else makes the whole plan invalid, and the plan is refused as a whole. Do not invent ids, keys or fields.
 
 Never plan a shell command, a secret, a permission, an install or a delete. The controller refuses those steps.
+
+Plan a `merge` step only when the goal asks to merge a pull request or merge request and gives its URL. Never invent or guess a URL. A person approves each merge on the Controller screen before it happens, and a draft cannot be merged. Plan a merge on its own, not in the same plan as the Factory run that opens the pull request.
 
 A loop that is not approved cannot be run, and neither can a loop that is set to human review. Say so in the step's title instead of planning a run that will be refused.
 

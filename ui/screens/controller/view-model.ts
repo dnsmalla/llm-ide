@@ -195,6 +195,8 @@ function targetLabel(target: RunTarget): string {
       return `Auto Task ${target.taskId}`;
     case "agent":
       return "Agent step in Chat";
+    case "merge":
+      return `Merge ${target.url}`;
   }
 }
 

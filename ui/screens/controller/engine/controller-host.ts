@@ -17,6 +17,7 @@ import { buildCatalogItems } from "../../chat/slash/items";
 import { assistantText, type AssistantMessage, type ChatState, type Message } from "../../chat/state";
 import { projectIdFor } from "../../docgen/docs-api";
 import { decodeMcpPlugins } from "../../library/extensions/legacy";
+import { readRepoConfig } from "../../settings/repo-config";
 import { TASKS } from "../../tasks/registry.generated.ts";
 import { runRegisteredTask } from "../../tasks/run-registered.ts";
 import { approvalStatus } from "#loop-core/approvals-host.ts";
@@ -107,6 +108,12 @@ async function routingNow(env: KeyEnv): Promise<CheckWorld["routing"]> {
   }
 }
 
+/** Settings → Repositories → Merge MR / PR (Controller only), per provider; off unless a person turned it on. */
+function mergeAllowedNow(): { github: boolean; gitlab: boolean } {
+  const ops = readRepoConfig().operations;
+  return { github: ops.github.includes("mergePR"), gitlab: ops.gitlab.includes("mergePR") };
+}
+
 /** The world the checks use. Read-only: one load of the loop file, shared by every field that needs it. */
 async function worldFor(fs: FsApi, env: KeyEnv): Promise<CheckWorld> {
   const { loops, loopFile } = await loadOf(fs);
@@ -123,6 +130,7 @@ async function worldFor(fs: FsApi, env: KeyEnv): Promise<CheckWorld> {
     loopApproved: new Map(approvals.map(([id, a]) => [id, a.approved])),
     loopApprovalFault: new Map(approvals.flatMap(([id, a]) => (a.reason === null ? [] : [[id, a.reason] as const]))),
     routing: await routingNow(env),
+    mergeAllowed: mergeAllowedNow(),
   };
 }
 

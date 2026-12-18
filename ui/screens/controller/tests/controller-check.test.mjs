@@ -245,3 +245,24 @@ test("a task on a loop with no AI step is refused before anything runs", () => {
   assert.match(checkPlan(plan(withTask), w, DATA_KEYS)[0].reason, /has no AI step, so it cannot do a task/);
   assert.deepEqual(checkPlan(plan(runLoop("sweep")), w, DATA_KEYS), []);
 });
+
+const mergeStep = (url) => ({ type: "run", title: "Merge", target: { kind: "merge", url } });
+const GH_MR = "https://github.com/o/r/pull/5";
+const GL_MR = "https://gitlab.com/g/sub/p/-/merge_requests/3";
+
+test("merge: refused while Merge MR/PR is off for the URL's provider, or unknown", () => {
+  const off = { github: false, gitlab: false };
+  const reason = (w, url) => checkPlan(plan(mergeStep(url)), w, DATA_KEYS)[0]?.reason;
+  assert.match(reason({ ...world, mergeAllowed: off }, GH_MR), /Merge MR \/ PR is off in Settings/);
+  assert.match(reason(world, GH_MR), /Merge MR \/ PR is off in Settings/, "a world that says nothing means off");
+  assert.match(reason({ ...world, mergeAllowed: { github: true, gitlab: false } }, GL_MR), /Merge MR \/ PR is off in Settings/, "per provider");
+});
+
+test("merge: allowed when the URL's provider is on, and only a GitHub or GitLab MR/PR URL is accepted", () => {
+  const on = { ...world, mergeAllowed: { github: true, gitlab: true } };
+  assert.deepEqual(checkPlan(plan(mergeStep(GH_MR)), on, DATA_KEYS), []);
+  assert.deepEqual(checkPlan(plan(mergeStep(GL_MR)), on, DATA_KEYS), []);
+  for (const bad of ["https://github.com/o/r/issues/5", "https://example.com/o/r/pull/5", "not a url", "https://gitlab.internal.example/g/p/-/merge_requests/3"]) {
+    assert.match(checkPlan(plan(mergeStep(bad)), on, DATA_KEYS)[0]?.reason ?? "", /GitHub pull request or a gitlab\.com merge request/, bad);
+  }
+});

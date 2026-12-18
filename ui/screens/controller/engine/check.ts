@@ -1,6 +1,7 @@
 // The whole-plan check: fixed code that decides, before anything runs and with no person in the loop, whether every
 // step of a model's plan is allowed. It is a security boundary, so it reports every problem rather than stopping at
 // the first: the planner's second try needs all of them.
+import { NOT_AN_MR_URL, PROVIDER_NAME, mrProviderOf } from "./merge-url.ts";
 import { isRecord } from "../../../kit/src/decode.ts";
 import { isFactoryLoop } from "#loop-core/factory.ts";
 import { startRefusal } from "#loop-core/run-manager-loop.ts";
@@ -24,6 +25,8 @@ export interface CheckWorld extends KeyWorld {
   loopApprovalFault?: ReadonlyMap<string, ApprovalFault>;
   /** The project's Factory loop, or null when there is none. */
   factoryLoop: LoopDefinition | null;
+  /** Settings → Repositories → "Merge MR / PR (Controller only)", per provider. Absent reads as off. */
+  mergeAllowed?: { github: boolean; gitlab: boolean };
 }
 
 /** `step` is 1-based; 0 = the whole plan. `loopId` names the loop a loop or Factory problem is about; `approval` is set
@@ -153,7 +156,17 @@ function runTargetReason(target: RunTarget, made: ReadonlySet<string>, world: Ch
   }
   if (target.kind === "factoryIssue") return plain("Issue runs are started from the Factory board.");
   if (target.kind === "agent") return plain(agentPromptReason(target.prompt));
+  if (target.kind === "merge") return plain(mergeTargetReason(target.url, world));
   return factoryTargetReason(target, world);
+}
+
+/** The reason a merge step is refused at plan time, or null. Whether the MR is one a Factory run opened, and its state,
+ * are only known when the step runs. */
+function mergeTargetReason(url: string, world: CheckWorld): string | null {
+  const provider = mrProviderOf(url);
+  if (provider === null) return NOT_AN_MR_URL;
+  if (world.mergeAllowed?.[provider] === true) return null;
+  return `Merge MR / PR is off in Settings → Repositories for ${PROVIDER_NAME[provider]}: turn it on there first.`;
 }
 
 /** The reason an agent step's prompt is refused, or null when it may run. */

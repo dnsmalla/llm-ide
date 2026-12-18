@@ -270,3 +270,19 @@ test("an agent step opens its chat, not a Loop or the Factory, and reads as an a
   assert.equal(row.detail, "Agent step in Chat — Done.");
   assert.equal(row.runId, "chat1");
 });
+
+test("merge: a merge step reads as a merge of its URL, opens neither a Loop nor a chat, and waits for a person", async () => {
+  const { stepOpensChat, stepNav, viewOf } = await import("../view-model.ts");
+  const merge = { kind: "merge", url: "https://github.com/o/r/pull/5" };
+  assert.equal(stepOpensChat(merge), false);
+  assert.equal(stepNav(merge), null);
+  const record = {
+    id: "r", goal: "g", projectRoot: "/p", startedAt: "2026-12-11T00:00:00.000Z", endedAt: null,
+    status: "running", summary: "", plan: { summary: "s", steps: [{ type: "run", title: "", target: merge }] },
+    problems: [], steps: [{ status: "running", note: "Waiting for your approval.", runId: null, costUsd: null }], changes: [], costUsd: 0,
+    limits: { minutes: 120, usd: 10 }, log: [],
+  };
+  const row = viewOf(record, true, new Date("2026-12-11T00:02:00.000Z")).steps[0];
+  assert.equal(row.label, "Merge https://github.com/o/r/pull/5");
+  assert.equal(row.detail, "Merge https://github.com/o/r/pull/5 — Waiting for your approval.");
+});

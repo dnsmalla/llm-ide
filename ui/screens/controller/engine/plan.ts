@@ -13,7 +13,9 @@ export type RunTarget =
   | { kind: "factoryIssue"; issueId: string }
   | { kind: "task"; taskId: string }
   /** One assistant turn in a new Chat, with the user's skills and MCP servers; the checks cap the prompt. */
-  | { kind: "agent"; prompt: string };
+  | { kind: "agent"; prompt: string }
+  /** Merge the MR/PR at this URL, which a Factory run of this project opened, after a person approves it on screen. */
+  | { kind: "merge"; url: string };
 
 export type ControllerStep =
   | { type: "run"; title: string; target: RunTarget }
@@ -29,7 +31,7 @@ const STRING_PROPERTY = { type: "string" };
 const TARGET_SCHEMA = {
   type: "object",
   properties: {
-    kind: { enum: ["loop", "factory", "task", "agent"] },
+    kind: { enum: ["loop", "factory", "task", "agent", "merge"] },
     loopId: STRING_PROPERTY,
     task: STRING_PROPERTY,
     inputPath: STRING_PROPERTY,
@@ -37,6 +39,7 @@ const TARGET_SCHEMA = {
     body: STRING_PROPERTY,
     taskId: STRING_PROPERTY,
     prompt: STRING_PROPERTY,
+    url: STRING_PROPERTY,
   },
   required: ["kind"],
 };
@@ -94,6 +97,7 @@ function decodeTarget(v: unknown): RunTarget | null {
   }
   // Any string is kept: an empty or over-long prompt is refused by checkPlan, with its reason shown to the planner.
   if (v.kind === "agent" && typeof v.prompt === "string") return { kind: "agent", prompt: v.prompt };
+  if (v.kind === "merge" && nonEmptyString(v.url)) return { kind: "merge", url: v.url };
   return null;
 }
 
