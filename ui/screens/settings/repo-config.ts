@@ -26,10 +26,17 @@ export const REPO_OP_GROUPS: readonly { title: string; ops: readonly { id: RepoO
     { id: "commentIssue", label: "Comment on issue" },
     { id: "closeIssue", label: "Close / reopen issue" },
   ] },
-  { title: "PR / MR", ops: [{ id: "createPR", label: "Create PR / MR" }] },
+  { title: "PR / MR", ops: [{ id: "createPR", label: "Create PR / MR" }, { id: "mergePR", label: "Merge MR / PR (Controller only)" }] },
 ];
 
 export const ALL_REPO_OPS: readonly RepoOp[] = REPO_OP_GROUPS.flatMap((g) => g.ops.map((o) => o.id));
+
+/**
+ * Operations that are OFF until a person turns them on: a fresh config, a missing list and an older stored list all
+ * leave them off (every other operation defaults to on). Merging is outward-facing and cannot be taken back.
+ */
+export const DEFAULT_OFF_OPS: readonly RepoOp[] = ["mergePR"];
+const DEFAULT_OPS: readonly RepoOp[] = ALL_REPO_OPS.filter((op) => !DEFAULT_OFF_OPS.includes(op));
 
 const KEY = "llmide.repos.config";
 const MAX_REPOS = 50;
@@ -45,7 +52,7 @@ export function defaultRepoConfig(): RepoConfig {
   return {
     primary: null,
     gitlabBaseUrl: DEFAULT_GITLAB_BASE,
-    operations: { gitlab: [...ALL_REPO_OPS], github: [...ALL_REPO_OPS] },
+    operations: { gitlab: [...DEFAULT_OPS], github: [...DEFAULT_OPS] },
     saved: { gitlab: [], github: [] },
   };
 }
@@ -87,7 +94,7 @@ function decodeRepos(v: unknown): SavedRepo[] {
   return out;
 }
 
-/** Reads the stored config; any problem yields the defaults (all operations allowed, no repos). */
+/** Reads the stored config; any problem yields the defaults (every operation but DEFAULT_OFF_OPS allowed, no repos). */
 export function decodeRepoConfig(raw: unknown): RepoConfig {
   const d = defaultRepoConfig();
   if (!isRecord(raw)) return d;
@@ -96,7 +103,7 @@ export function decodeRepoConfig(raw: unknown): RepoConfig {
   const savedRaw = isRecord(raw.saved) ? raw.saved : {};
   const ops = (p: RepoProvider): RepoOp[] => {
     const list = isRecord(raw.operations) && Array.isArray(raw.operations[p]) ? raw.operations[p] : null;
-    if (!list) return [...ALL_REPO_OPS];
+    if (!list) return [...DEFAULT_OPS];
     const want = new Set(list.filter((x): x is RepoOp => typeof x === "string" && (ALL_REPO_OPS as readonly string[]).includes(x)));
     // Unknown ids are dropped; a stored empty list stays empty (all automation off is a real choice).
     return ALL_REPO_OPS.filter((op) => want.has(op));

@@ -5,7 +5,7 @@ export type RepoProvider = "gitlab" | "github";
 
 export type RepoOp =
   | "sync" | "push" | "createBranch" | "autoCommit"
-  | "createIssue" | "editIssue" | "commentIssue" | "closeIssue" | "createPR";
+  | "createIssue" | "editIssue" | "commentIssue" | "closeIssue" | "createPR" | "mergePR";
 
 export const DEFAULT_GITLAB_BASE = "https://gitlab.com";
 

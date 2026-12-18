@@ -78,9 +78,9 @@ test("serverClonePaths: copies never share the array with the config they came f
   assert.deepEqual(c.saved.github[0]!.serverClonePaths, ["/srv/a"]);
 });
 
-test("defaults: every operation allowed, no repos, gitlab.com, no primary", () => {
+test("defaults: every operation but the default-off ones allowed, no repos, gitlab.com, no primary", () => {
   const d = defaultRepoConfig();
-  assert.deepEqual(d.operations.gitlab, [...ALL_REPO_OPS]);
+  assert.deepEqual(d.operations.gitlab, ALL_REPO_OPS.filter((op) => op !== "mergePR"));
   assert.deepEqual(d.saved, { gitlab: [], github: [] });
   assert.equal(d.gitlabBaseUrl, "https://gitlab.com");
   assert.equal(d.primary, null);
@@ -129,7 +129,7 @@ test("primary provider and automation switches round-trip per provider", () => {
   assert.deepEqual(c.operations.gitlab, ["sync", "createPR"]);
   c = toggleAllowedOp(c, "gitlab", "push", true);
   assert.deepEqual(c.operations.gitlab, ["sync", "push", "createPR"], "canonical order");
-  assert.deepEqual(c.operations.github, [...ALL_REPO_OPS], "the other provider is untouched");
+  assert.deepEqual(c.operations.github, ALL_REPO_OPS.filter((op) => op !== "mergePR"), "the other provider is untouched");
   c = toggleAllowedOp(c, "gitlab", "sync", false);
   assert.ok(!c.operations.gitlab.includes("sync"));
 });
@@ -363,4 +363,17 @@ test("reconcilePushOff never turns Push back on: a reset webview copy keeps the 
   } finally {
     globalThis.localStorage = realStorage;
   }
+});
+
+test("mergePR (Controller only) is off by default and stays off unless a stored list names it", () => {
+  const everythingElse = ALL_REPO_OPS.filter((op) => op !== "mergePR");
+  assert.ok((ALL_REPO_OPS as readonly string[]).includes("mergePR"), "it is a real, listed operation");
+  assert.deepEqual(defaultRepoConfig().operations.github, everythingElse);
+  assert.deepEqual(defaultRepoConfig().operations.gitlab, everythingElse);
+  assert.deepEqual(decodeRepoConfig({}).operations.github, everythingElse, "no stored config");
+  assert.deepEqual(decodeRepoConfig({ operations: { gitlab: ["sync"] } }).operations.github, everythingElse, "a provider without a stored list");
+  assert.deepEqual(decodeRepoConfig({ operations: { github: ["sync", "push", "createPR"] } }).operations.github, ["sync", "push", "createPR"], "an older stored list");
+  assert.ok(decodeRepoConfig({ operations: { github: ["sync", "mergePR"] } }).operations.github.includes("mergePR"), "a stored list that names it keeps it");
+  assert.deepEqual(decodeRepoConfig({ operations: { github: [] } }).operations.github, [], "a stored empty list stays empty");
+  assert.ok(toggleAllowedOp(defaultRepoConfig(), "github", "mergePR", true).operations.github.includes("mergePR"), "the switch can be turned on");
 });
