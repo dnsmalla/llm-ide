@@ -54,6 +54,8 @@ export const DEFAULT_AGENTS: MeetingAgents = Object.freeze({ agents: BUILTIN_AGE
 
 const PREFIX = "llmide.meeting.agents.v1:";
 const MODERATOR_KEY = "llmide.meeting.moderator.v1";
+/** A roster write announces this in this window, so another roster surface (AI Office, Agent meeting) can refresh. */
+export const AGENTS_CHANGED_EVENT = "llmide:meeting-agents";
 const NAME_RE = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,29}$/u;
 const SKILL_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,299}$/;
 const MAX_TEMPLATE = 3000;
@@ -182,6 +184,38 @@ export function readAgents(projectRoot: string, storage: Pick<Storage, "getItem"
   return out.length > 0 ? { agents: out } : DEFAULT_AGENTS;
 }
 
-export function writeAgents(projectRoot: string, agents: MeetingAgents, storage: Pick<Storage, "setItem"> | undefined = globalThis.localStorage): void {
-  try { storage?.setItem(PREFIX + projectRoot, JSON.stringify({ version: 2, agents: agents.agents })); } catch { /* this session only */ }
+type AgentEventTarget = EventTarget & {
+  dispatchEvent(event: Event): boolean;
+  addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: AddEventListenerOptions): void;
+  removeEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: EventListenerOptions): void;
+};
+
+/** The current roster of a project whenever another surface in this window writes it. Returns the unsubscribe. */
+export function subscribeAgents(
+  projectRoot: string,
+  onChange: (agents: MeetingAgents) => void,
+  opts: { target?: AgentEventTarget; storage?: Pick<Storage, "getItem"> } = {},
+): () => void {
+  const target = opts.target ?? (globalThis.window as AgentEventTarget | undefined);
+  if (!target) return () => {};
+  const handler = (event: Event) => {
+    const detail = (event as CustomEvent<{ projectRoot?: string }>).detail;
+    if (detail?.projectRoot === projectRoot) onChange(readAgents(projectRoot, opts.storage));
+  };
+  target.addEventListener(AGENTS_CHANGED_EVENT, handler);
+  return () => target.removeEventListener(AGENTS_CHANGED_EVENT, handler);
+}
+
+export function writeAgents(
+  projectRoot: string,
+  agents: MeetingAgents,
+  storage: Pick<Storage, "setItem"> | undefined = globalThis.localStorage,
+  target: AgentEventTarget | undefined = globalThis.window as AgentEventTarget | undefined,
+): void {
+  let wrote = false;
+  try {
+    storage?.setItem(PREFIX + projectRoot, JSON.stringify({ version: 2, agents: agents.agents }));
+    wrote = Boolean(storage);
+  } catch { /* this session only */ }
+  if (wrote) target?.dispatchEvent(new CustomEvent(AGENTS_CHANGED_EVENT, { detail: { projectRoot } }));
 }

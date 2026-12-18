@@ -221,6 +221,15 @@ test("with the user as Moderator: a note opens the meeting, the user's messages 
   assert.match(screen({ initialChat: chat({ type: "ask", text: "hello", to: null }) }), /<li class="mt-msg" data-role="user"><div class="mt-bubble">hello<\/div><\/li>/);
 });
 
+test("the agent editor is shared with the AI Office, not local to the meeting screen", async () => {
+  const { readFileSync } = await import("node:fs");
+  const screen = readFileSync(new URL("../MeetingScreen.tsx", import.meta.url), "utf8");
+  const editor = readFileSync(new URL("../AgentEditor.tsx", import.meta.url), "utf8");
+  assert.match(editor, /export function AgentDialog/);
+  assert.match(screen, /from "\.\/AgentEditor\.tsx"/);
+  assert.doesNotMatch(screen, /function AgentDialog/);
+});
+
 test("the microphone: a Speak button beside the message box where the host has Dictation, none elsewhere", () => {
   const dictation = { available: true, start: async () => {}, stop: async () => {} };
   const out = screen({ deps: deps({ dictation }), initialChat: chat() });

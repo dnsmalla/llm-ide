@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  DEFAULT_AGENTS, MAX_AGENTS, addAgent, attendees, defaultSkillFor, editAgent, meetingArgs,
-  normalizeFolder, readAgents, readModerator, removeAgent, removedBuiltins, restoreBuiltin, writeAgents, writeModerator,
+  AGENTS_CHANGED_EVENT, DEFAULT_AGENTS, MAX_AGENTS, addAgent, attendees, defaultSkillFor, editAgent, meetingArgs,
+  normalizeFolder, readAgents, readModerator, removeAgent, removedBuiltins, restoreBuiltin, subscribeAgents, writeAgents, writeModerator,
 } from "../agents.ts";
 
 function memoryStorage() {
@@ -109,6 +109,25 @@ test("the list is kept per project; a legacy off/custom record migrates; a damag
   assert.deepEqual(readAgents("/p/bad", storage), DEFAULT_AGENTS);
   storage.setItem("llmide.meeting.agents.v1:/p/none", JSON.stringify({ version: 2, agents: [] }));
   assert.deepEqual(readAgents("/p/none", storage), DEFAULT_AGENTS);
+});
+
+test("a roster write announces only its own project to subscribers", () => {
+  const storage = memoryStorage();
+  const target = new EventTarget();
+  const seen = [];
+  const stop = subscribeAgents("/work/demo", (next) => seen.push(next), { target, storage });
+  const added = addAgent(DEFAULT_AGENTS, {
+    name: "Tests", source: "folder", folder: "extension/tests",
+    skillId: defaultSkillFor("folder"), template: "",
+  });
+  assert.equal(added.ok, true);
+  writeAgents("/work/demo", added.agents, storage, target);
+  writeAgents("/work/other", DEFAULT_AGENTS, storage, target);
+  assert.deepEqual(seen, [added.agents]);
+  stop();
+  writeAgents("/work/demo", DEFAULT_AGENTS, storage, target);
+  assert.equal(seen.length, 1);
+  assert.equal(AGENTS_CHANGED_EVENT, "llmide:meeting-agents");
 });
 
 test("who moderates is kept: the app's Moderator unless the user chose themselves", () => {
