@@ -19,7 +19,7 @@ const TIMEOUT_MS = 15_000;
 const GITHUB_API = 'https://api.github.com';
 const GITLAB_API = 'https://gitlab.com/api/v4';
 const asArray = (v) => (Array.isArray(v) ? v : []);
-const SHA_RE = /^[0-9a-f]{40}$/;
+const SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/; // SHA-1 or SHA-256 repositories
 // Same project-path shape as routes/issue-writes.mjs REPO_SHAPE.gitlab (2 to 20 segments).
 const GITLAB_MR_RE = /^https?:\/\/gitlab\.com\/([A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+){1,19})\/-\/merge_requests\/(\d+)(?:[/?#]|$)/;
 const GH_FAILED = new Set(['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure']);

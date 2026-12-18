@@ -394,3 +394,17 @@ test('a failing commit list is omitted and does not fail the status', async () =
     assert.equal('commits' in out, false);
   } finally { _setPinnedFetchForTests(null); }
 });
+
+test('github: a SHA-256 head commit (64 hex) is read for CI like a SHA-1 one', async () => {
+  const base = 'https://api.github.com/repos/o/r';
+  const SHA256 = 'b'.repeat(64);
+  fakeProvider({
+    [`${base}/pulls/9`]: () => json(200, { state: 'open', merged: false, head: { sha: SHA256 } }),
+    [`${base}/commits/${SHA256}/check-runs`]: () => json(200, { total_count: 1, check_runs: [{ name: 'build', status: 'completed', conclusion: 'success' }] }),
+    [`${base}/commits/${SHA256}/status`]: () => json(200, { state: 'success', total_count: 0, statuses: [] }),
+    [`${base}/issues/9/comments`]: () => json(200, []),
+    [`${base}/pulls/9/comments`]: () => json(200, []),
+  });
+  const out = await pollRequest('https://github.com/o/r/pull/9', { creds: { github: { token: 'ghp_test_token_1234567890' } } });
+  assert.equal(out.ci, 'success', 'the checks of a 64-hex head are read, not skipped');
+});
