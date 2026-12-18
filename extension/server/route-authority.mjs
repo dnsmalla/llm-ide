@@ -46,6 +46,7 @@ export const PROJECT_WORK_ROUTES = Object.freeze([
   'POST /agent/v2/stream', 'POST /kb/loop/agent-run',
   'POST /kb/generate-code', 'POST /kb/project/install-skills',
   'POST /kb/issues/create', 'POST /kb/issues/comment', 'POST /kb/issues/close', 'POST /kb/issues/update',
+  'POST /kb/loop/merge',
 ]);
 
 /** The refusal for a hub request that acts on a folder (Loop, codegen, install-skills), or null off a hub. */
@@ -451,6 +452,7 @@ export const ROUTE_POLICY = Object.freeze([
     '/kb/issues/create',
     '/kb/issues/update',
     '/kb/loop/lint-commit',
+    '/kb/loop/merge',
     '/kb/loop/ship',
     '/kb/dispatch',
     '/kb/notify/slack',

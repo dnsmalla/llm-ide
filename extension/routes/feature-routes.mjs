@@ -55,7 +55,9 @@ export const FEATURE_ROUTE_GROUPS = Object.freeze({
       // Loop self-improvement (/kb/loop/improve/*) belongs to the same feature as the Loop it improves.
       const improve = (await import('./loop-improve-routes.mjs')).handleLoopImproveRoutes;
       const tasks = (await import('./tasks.mjs')).handleTaskRoutes;
-      return async (req, res, ctx) => (await loop(req, res, ctx)) || (await improve(req, res, ctx)) || (await tasks(req, res, ctx));
+      // The Controller's merge (POST /kb/loop/merge) sits beside /kb/loop/ship: the same feature, the same host proof.
+      const merge = (await import('./loop-merge.mjs')).handleLoopMergeRoutes;
+      return async (req, res, ctx) => (await loop(req, res, ctx)) || (await improve(req, res, ctx)) || (await merge(req, res, ctx)) || (await tasks(req, res, ctx));
     },
   }),
 });

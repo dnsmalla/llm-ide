@@ -607,7 +607,11 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //          Indexed notes are kept. No route is added.
 //   v188 — additive: GET /auth/me/llm-sources also answers `missingRequired` (ids of the Central Skills the app needs that
 //          are nowhere on the core's computer). The desktop checks it on open. No route is added.
-const SERVER_API_VERSION = 188;
+//   v189 — POST /kb/loop/merge { url, sha, projectId? }: the Controller's merge of a github.com PR or gitlab.com MR whose
+//          repository is on the Issues board, at the head commit `sha` a person approved. Desktop only (host proof); 200
+//          { merged: true }, or 400 VALIDATION_FAILED / NOT_OPEN / DRAFT, 403 REPO_NOT_ALLOWED, 409 HEAD_CHANGED /
+//          NOT_MERGEABLE, 502. Part of the auto_tasks feature.
+const SERVER_API_VERSION = 189;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
 const ALL_ENDPOINTS = [
@@ -636,6 +640,7 @@ const ALL_ENDPOINTS = [
   '/kb/tasks',
   '/kb/tasks/:id/run',
   '/kb/loop/ship',
+  '/kb/loop/merge',
   '/kb/loop/ship-status',
   '/kb/loop/sync-base',
   '/kb/loop/lint-commit',
@@ -916,6 +921,7 @@ function rateLimitProfile(url, method) {
   if (/^\/kb\/tasks\/(sources\.update|plan\.status)\/run$/.test(url)) return null;   // deterministic, no model
   if (url.startsWith('/kb/tasks'))       return 'agentTurn';   // an agent task run may call a model
   if (url === '/kb/loop/ship')           return 'dispatch';   // one push + up to two outbound GitHub/GitLab calls
+  if (url === '/kb/loop/merge')          return 'dispatch';   // reads one MR/PR and merges it: two outbound GitHub/GitLab calls
   if (url === '/kb/generate-plan')       return 'llm';
   if (url === '/kb/analyze-risks')       return 'llm';
   if (url === '/kb/generate-code')       return 'llm';
