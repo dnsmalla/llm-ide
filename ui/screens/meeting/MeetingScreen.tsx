@@ -7,7 +7,7 @@ import { Button, Chip, StatusBanner } from "@llmide/ui-kit";
 import { needsFolderAllowed, type AskArgs } from "./meeting-model.ts";
 import { useDictation } from "./use-dictation.ts";
 import type { DictationHost } from "./dictation.ts";
-import { DEFAULT_AGENTS, MAX_AGENTS, attendees, meetingArgs, removeAgent, removedBuiltins, restoreBuiltin, type MeetingAgent, type MeetingAgents } from "./agents.ts";
+import { DEFAULT_AGENTS, MAX_AGENTS, attendees, meetingArgs, removeAgent, removedBuiltins, restoreBuiltin, subscribeAgents, type MeetingAgent, type MeetingAgents } from "./agents.ts";
 import { AgentDialog } from "./AgentEditor.tsx";
 import { EMPTY_CHAT, MAX_SAVED_LINES, MODERATOR, STATUS_LABEL, USER, chatReducer, forEveryone, historyLines, initials, spokenText, transcriptLines, worthSaving, type AgentReply, type ChatAction, type ChatMessage, type ChatState, type ModeratorKind } from "./chat.ts";
 import { createMeetingFlow, type FlowIo } from "./flow.ts";
@@ -49,6 +49,17 @@ type Turn = "idle" | "asked" | "speaking";
 const TONES = 6;
 const STATUS_QUESTION = "What is your status?";
 const projectName = (root: string): string => root.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || root;
+
+/** The roster a meeting shows, and the roster that waits for its close. */
+export interface HeldRoster { agents: MeetingAgents; pending: MeetingAgents | null }
+/** A roster change from another Duet surface (AI Office): an idle meeting takes it at once; an open one keeps its starting roster. */
+export function applyRosterChange(phase: ChatState["phase"], current: MeetingAgents, next: MeetingAgents): HeldRoster {
+  return phase === "open" ? { agents: current, pending: next } : { agents: next, pending: null };
+}
+/** A meeting that is no longer open takes the latest roster changed while it ran. */
+export function applyRosterPhase(phase: ChatState["phase"], current: MeetingAgents, pending: MeetingAgents | null): HeldRoster {
+  return phase === "open" || pending === null ? { agents: current, pending } : { agents: pending, pending: null };
+}
 
 /** A speaker's round icon: its initials, a colour of its own, and a ring while it is its turn. */
 function Avatar({ name, tone, turn = "idle", large = false }: { name: string; tone: number; turn?: Turn; large?: boolean }) {
@@ -146,13 +157,15 @@ function Message({ message, tone, speaking }: { message: ChatMessage; tone: numb
   );
 }
 
-export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_CHAT, initialAdding = false, initialNeedsAllow = false }: {
+export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_CHAT, initialAdding = false, initialNeedsAllow = false, startRequest }: {
   active: boolean;
   projectRoot: string | null;
   deps: MeetingDeps;
   initialChat?: ChatState;
   initialAdding?: boolean;
   initialNeedsAllow?: boolean;
+  /** The AI Office's "Start agent meeting" request; increases once per request. */
+  startRequest?: number;
 }) {
   const [chat, apply] = useReducer(chatReducer, initialChat);
   // The chat as of the last action, kept in step with every dispatch (the reducer is pure): a round asks its next agent
@@ -197,10 +210,39 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
 
   // The screen is mounted once per project (the shell keys a section by project), so reading the list once is enough.
   const [agents, setAgents] = useState<MeetingAgents>(() => (projectRoot ? deps.readAgents(projectRoot) : DEFAULT_AGENTS));
+  // The roster as of the last change, read by the shared-roster subscription and the phase effect.
+  const agentsRef = useRef(agents);
+  agentsRef.current = agents;
+  const phaseRef = useRef(chat.phase);
+  phaseRef.current = chat.phase;
+  const pendingRoster = useRef<MeetingAgents | null>(null);
   const changeAgents = (next: MeetingAgents) => {
+    agentsRef.current = next;
     setAgents(next);
     if (projectRoot) deps.writeAgents(projectRoot, next);
   };
+  // The roster is shared per project: an AI Office edit refreshes an idle meeting, and waits while one is open.
+  useEffect(() => {
+    if (!projectRoot) return;
+    pendingRoster.current = null;
+    return subscribeAgents(projectRoot, (next) => {
+      const held = applyRosterChange(phaseRef.current, agentsRef.current, next);
+      pendingRoster.current = held.pending;
+      if (held.agents !== agentsRef.current) {
+        agentsRef.current = held.agents;
+        setAgents(held.agents);
+      }
+    });
+  }, [projectRoot]);
+  // Once the meeting is no longer open, the roster changed while it ran is the one the next meeting uses.
+  useEffect(() => {
+    const held = applyRosterPhase(chat.phase, agentsRef.current, pendingRoster.current);
+    pendingRoster.current = held.pending;
+    if (held.agents !== agentsRef.current) {
+      agentsRef.current = held.agents;
+      setAgents(held.agents);
+    }
+  }, [chat.phase]);
   const here = attendees(agents).map((a) => a.label);
   const people = [MODERATOR, ...here].map((name, i) => ({ name, tone: i }));
   const toneOf = (name: string): number => Math.max(0, people.findIndex((p) => p.name === name));
@@ -371,6 +413,16 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
       });
     }
   };
+  // The AI Office's start button only raises a request: the meeting starts once per increase, and only while at rest.
+  const startRef = useRef(start);
+  startRef.current = start;
+  const startRequestSeen = useRef(0);
+  useEffect(() => {
+    const request = startRequest ?? 0;
+    if (request <= startRequestSeen.current) return;
+    startRequestSeen.current = request;
+    if (active && projectRoot && chat.phase === "idle" && !autoBusy) startRef.current();
+  }, [startRequest, active, projectRoot, chat.phase, autoBusy]);
   const stopWaiting = () => {
     flow.stop();
     dispatch({ type: "failed" });

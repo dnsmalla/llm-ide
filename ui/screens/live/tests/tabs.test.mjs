@@ -1,6 +1,7 @@
 // The Duet section's tabs (LiveTabs.tsx): Meeting capture records a meeting, Agent meeting is the status meeting, Hub Agent is the Hub surface.
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -89,4 +90,76 @@ test("the Duet workspace uses a vertical sidebar with the mode tabs", () => {
 test("the sessions slot is only shown when Hub Agent is available", () => {
   const out = html(h(M.LiveTabs, { online: online(), sessions: () => h("p", null, "recent session") }));
   assert.doesNotMatch(out, /recent session/);
+});
+
+test("AI Office is a Duet tab between Agent meeting and Hub Agent and mounts only when opened", () => {
+  const out = html(h(M.LiveTabs, {
+    online: online(),
+    agent: () => h("p", null, "agent body"),
+    office: () => h("p", null, "office body"),
+    hub: () => h("p", null, "hub body"),
+  }));
+  assert.match(out, /id="lv-tab-agent"[^>]*>.*Agent meeting/s);
+  assert.match(out, /id="lv-tab-office"[^>]*aria-selected="false"/);
+  assert.match(out, /id="lv-tab-hub"[^>]*>.*Hub Agent/s);
+  assert.doesNotMatch(out, /office body/);
+  assert.match(out, /id="lv-panel-office"[^>]*hidden/);
+});
+
+test("the office is absent when the Agent meeting is absent", () => {
+  const out = html(h(M.LiveTabs, { online: online(), agent: null, office: null }));
+  assert.doesNotMatch(out, /lv-tab-office|lv-panel-office/);
+});
+
+test("the office is absent when only the office renderer is supplied", () => {
+  const out = html(h(M.LiveTabs, { online: online(), agent: null, office: () => h("p", null, "office body") }));
+  assert.doesNotMatch(out, /lv-tab-office|lv-panel-office|office body/);
+});
+
+test("opening the AI Office mounts it once and hands it the Agent meeting actions", () => {
+  const seen = [];
+  const out = html(h(M.LiveTabs, {
+    online: online(),
+    initialTab: "office",
+    agent: () => h("p", null, "agent body"),
+    office: (visible, actions) => {
+      seen.push([visible, typeof actions.openAgent, typeof actions.startAgent]);
+      return h("p", null, "office body");
+    },
+  }));
+  assert.match(out, /id="lv-tab-office"[^>]*aria-selected="true"/);
+  assert.match(out, /id="lv-panel-office"[^>]*>.*office body/s);
+  assert.deepEqual(seen, [[true, "function", "function"]]);
+});
+
+test("the office start action opens the Agent tab and raises the start request; opening it does not start", () => {
+  const src = readFileSync(new URL("../LiveTabs.tsx", import.meta.url), "utf8");
+  assert.match(src, /const \[startRequest, setStartRequest\] = useState\(0\)/);
+  assert.match(src, /const startAgent = \(\) => \{[\s\S]*?choose\("agent"\)[\s\S]*?setStartRequest\(\(n\) => n \+ 1\)/);
+  assert.match(src, /agent\(shown === "agent", startRequest\)/);
+  assert.doesNotMatch(src, /startRequestSeen|subscribeAgents/, "the tab only carries the request; the meeting consumes it");
+});
+
+test("Live lazy-loads the AI Office with the shared meeting task and gates it with Agent meeting", () => {
+  const src = readFileSync(new URL("../index.tsx", import.meta.url), "utf8");
+  assert.match(src, /const AgentOffice = lazy\(\(\) => import\("\.\/Office\.tsx"\)\)/);
+  assert.match(src, /createOfficeDeps\(run, shellCore\)/);
+  assert.match(src, /registeredProjectId\(shellCore, root\)/);
+  assert.match(src, /office=\{agentOn \? officePanel : null\}/);
+  assert.match(src, /agent=\{agentOn \? agentPanel : null\}/);
+});
+
+test("the office start request is passed through Meeting to MeetingScreen and starts once through the ref effect", () => {
+  const live = readFileSync(new URL("../index.tsx", import.meta.url), "utf8");
+  const meeting = readFileSync(new URL("../../meeting/index.tsx", import.meta.url), "utf8");
+  const screen = readFileSync(new URL("../../meeting/MeetingScreen.tsx", import.meta.url), "utf8");
+  assert.match(live, /<AgentMeeting[\s\S]*?startRequest=\{startRequest\}/);
+  assert.match(meeting, /startRequest\?: number/);
+  assert.match(meeting, /<MeetingScreen[\s\S]*?startRequest=\{startRequest\}/);
+  assert.match(screen, /startRequest\?: number/);
+  assert.match(screen, /const startRequestSeen = useRef\(0\)/);
+  assert.match(screen, /const request = startRequest \?\? 0;/);
+  assert.match(screen, /if \(request <= startRequestSeen\.current\) return;/);
+  assert.match(screen, /startRequestSeen\.current = request;/);
+  assert.match(screen, /if \(active && projectRoot && chat\.phase === "idle" && !autoBusy\) startRef\.current\(\);/);
 });

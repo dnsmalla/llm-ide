@@ -239,3 +239,40 @@ test("the microphone: a Speak button beside the message box where the host has D
   assert.doesNotMatch(screen({ initialChat: chat() }), /mt-mic/);
   assert.doesNotMatch(screen({ deps: deps({ dictation }) }), /mt-mic/, "no message box before the meeting starts");
 });
+
+const roster = (id, name) => ({ agents: [{ id, name, source: "docs", folder: "", skillId: "skills/meeting-docs", template: "" }] });
+
+test("a shared roster change refreshes an idle meeting at once and waits while a meeting is open", () => {
+  const start = M.DEFAULT_AGENTS;
+  const first = roster("custom-first", "First");
+  const second = roster("custom-second", "Second");
+  const idle = M.applyRosterChange("idle", start, first);
+  assert.equal(idle.agents, first, "an idle meeting takes the new roster");
+  assert.equal(idle.pending, null);
+  const running = M.applyRosterChange("open", start, first);
+  assert.equal(running.agents, start, "the open meeting keeps its starting roster");
+  assert.equal(running.pending, first, "the first change waits for the close");
+  const latest = M.applyRosterChange("open", running.agents, second);
+  assert.equal(latest.agents, start);
+  assert.equal(latest.pending, second, "the latest change wins while the meeting runs");
+  const stillOpen = M.applyRosterPhase("open", latest.agents, latest.pending);
+  assert.equal(stillOpen.agents, start);
+  assert.equal(stillOpen.pending, second);
+  const closed = M.applyRosterPhase("ended", latest.agents, latest.pending);
+  assert.equal(closed.agents, second, "the latest roster is applied after the meeting closes");
+  assert.equal(closed.pending, null);
+  const nothingPending = M.applyRosterPhase("ended", start, null);
+  assert.equal(nothingPending.agents, start);
+  assert.equal(nothingPending.pending, null);
+});
+
+test("MeetingScreen subscribes to the shared roster and holds it while a meeting is open", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../MeetingScreen.tsx", import.meta.url), "utf8");
+  assert.match(src, /import \{[^}]*subscribeAgents[^}]*\} from "\.\/agents\.ts"/);
+  assert.match(src, /return subscribeAgents\(projectRoot, \(next\) => \{/);
+  assert.match(src, /const held = applyRosterChange\(phaseRef\.current, agentsRef\.current, next\)/);
+  assert.match(src, /pendingRoster\.current = held\.pending/);
+  assert.match(src, /const held = applyRosterPhase\(chat\.phase, agentsRef\.current, pendingRoster\.current\)/);
+  assert.match(src, /\}, \[projectRoot\]\);/, "the subscription belongs to the project");
+});

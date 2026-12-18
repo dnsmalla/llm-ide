@@ -1,15 +1,17 @@
 // The Duet section's workspace. Meeting capture records a live meeting; Agent meeting is the project status meeting;
-// Hub Agent is the always-on assistant. All panels stay mounted and the hidden ones are only hidden: a capture keeps
-// running while another tab shows, and a running meeting is not cancelled.
+// AI Office shows the same agents at desks; Hub Agent is the always-on assistant. All panels stay mounted and the
+// hidden ones are only hidden: a capture keeps running while another tab shows, and a running meeting is not cancelled.
 import { useEffect, useState, type ReactNode } from "react";
 
-export type LiveTab = "online" | "agent" | "hub";
+export type LiveTab = "online" | "agent" | "office" | "hub";
 
 export interface LiveTabsProps {
   /** The Meeting capture panel. Always mounted. Absent over SSH, where capture has no server counterpart. */
   online?: ReactNode;
-  /** The Agent meeting panel for its current visibility, or null when this build or feature set has no agent meeting. Renderable; there is no live wiring needed. Mounted on first open, then kept. */
-  agent: ((visible: boolean) => ReactNode) | null;
+  /** The Agent meeting panel for its current visibility and the AI Office's start request. Mounted on first open, then kept. */
+  agent: ((visible: boolean, startRequest?: number) => ReactNode) | null;
+  /** The AI Office panel, beside its Agent meeting. Receives the tab actions; it is shown only when Agent meeting is available. Mounted on first open, then kept. */
+  office?: ((visible: boolean, actions: { openAgent(): void; startAgent(): void }) => ReactNode) | null;
   /** The Hub Agent panel. Mounted on first open, then kept. */
   hub?: ((visible: boolean) => ReactNode) | null;
   /** Optional Hub session list for the workspace sidebar. `openHub` switches the main window to the Hub tab. */
@@ -38,6 +40,16 @@ function TabIcon({ tab }: { tab: LiveTab }) {
       </svg>
     );
   }
+  if (tab === "office") {
+    return (
+      <svg className="lv-tab-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <rect x="1.5" y="2.5" width="5" height="4" rx="1" fill="none" stroke="currentColor" strokeWidth="1.3" />
+        <rect x="9.5" y="2.5" width="5" height="4" rx="1" fill="none" stroke="currentColor" strokeWidth="1.3" />
+        <rect x="1.5" y="9.5" width="5" height="4" rx="1" fill="none" stroke="currentColor" strokeWidth="1.3" />
+        <rect x="9.5" y="9.5" width="5" height="4" rx="1" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      </svg>
+    );
+  }
   return (
     <svg className="lv-tab-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
       <path d="M8 1.7 9.6 5l3.7.5-2.7 2.6.6 3.7L8 10.1l-3.2 1.7.6-3.7L2.7 5.5 6.4 5 8 1.7Z" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinejoin="round" />
@@ -45,27 +57,39 @@ function TabIcon({ tab }: { tab: LiveTab }) {
   );
 }
 
-export function LiveTabs({ online, agent, hub, sessions, onCaptureRequest, initialTab = "online" }: LiveTabsProps) {
+export function LiveTabs({ online, agent, office, hub, sessions, onCaptureRequest, initialTab = "online" }: LiveTabsProps) {
   const [tab, setTab] = useState<LiveTab>(initialTab);
   const [agentOpened, setAgentOpened] = useState(initialTab === "agent" || (online === undefined && agent !== null && hub === undefined));
+  const [officeOpened, setOfficeOpened] = useState(initialTab === "office");
   const [hubOpened, setHubOpened] = useState(initialTab === "hub" || (online === undefined && agent === null && hub !== undefined));
+  // The AI Office's start button only carries a request; the Agent meeting tab consumes it. Opening the tab never starts.
+  const [startRequest, setStartRequest] = useState(0);
   useEffect(() => onCaptureRequest?.(() => setTab("online")), [onCaptureRequest]);
+  const officeView = agent && office ? office : null;
   const tabs: LiveTab[] = [
     ...(online !== undefined ? ["online" as const] : []),
     ...(agent ? ["agent" as const] : []),
+    ...(officeView ? ["office" as const] : []),
     ...(hub ? ["hub" as const] : []),
   ];
   const shown: LiveTab = tabs.includes(tab) ? tab : (tabs[0] ?? "online");
   useEffect(() => {
     if (shown === "agent") setAgentOpened(true);
+    if (shown === "office") setOfficeOpened(true);
     if (shown === "hub") setHubOpened(true);
   }, [shown]);
   function choose(next: LiveTab) {
     if (!tabs.includes(next)) return;
     setTab(next);
     if (next === "agent") setAgentOpened(true);
+    if (next === "office") setOfficeOpened(true);
     if (next === "hub") setHubOpened(true);
   }
+  const openAgent = () => choose("agent");
+  const startAgent = () => {
+    choose("agent");
+    setStartRequest((n) => n + 1);
+  };
   return (
     <div className="lv-section lv-shell">
       <aside className="lv-sidebar" aria-label="Duet workspace">
@@ -88,6 +112,11 @@ export function LiveTabs({ online, agent, hub, sessions, onCaptureRequest, initi
                 <TabIcon tab="agent" />Agent meeting
               </button>
             )}
+            {officeView && (
+              <button type="button" role="tab" id="lv-tab-office" aria-selected={shown === "office"} aria-controls="lv-panel-office" className="lv-tab" title="See the project's agents at their desks" onClick={() => choose("office")}>
+                <TabIcon tab="office" />AI Office
+              </button>
+            )}
             {hub && (
               <button type="button" role="tab" id="lv-tab-hub" aria-selected={shown === "hub"} aria-controls="lv-panel-hub" className="lv-tab" title="Open the always-on Hub Agent for this project" onClick={() => choose("hub")}>
                 <TabIcon tab="hub" />Hub Agent
@@ -102,7 +131,12 @@ export function LiveTabs({ online, agent, hub, sessions, onCaptureRequest, initi
         {online !== undefined && <div id="lv-panel-online" role="tabpanel" aria-labelledby="lv-tab-online" className="lv-panel" hidden={shown !== "online"}>{online}</div>}
         {agent && (
           <div id="lv-panel-agent" role="tabpanel" aria-labelledby="lv-tab-agent" className="lv-panel" hidden={shown !== "agent"}>
-            {agentOpened && agent(shown === "agent")}
+            {agentOpened && agent(shown === "agent", startRequest)}
+          </div>
+        )}
+        {officeView && (
+          <div id="lv-panel-office" role="tabpanel" aria-labelledby="lv-tab-office" className="lv-panel" hidden={shown !== "office"}>
+            {officeOpened && officeView(shown === "office", { openAgent, startAgent })}
           </div>
         )}
         {hub && (
