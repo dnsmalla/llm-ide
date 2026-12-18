@@ -286,3 +286,20 @@ test("merge: a merge step reads as a merge of its URL, opens neither a Loop nor 
   assert.equal(row.label, "Merge https://github.com/o/r/pull/5");
   assert.equal(row.detail, "Merge https://github.com/o/r/pull/5 — Waiting for your approval.");
 });
+
+test("merge: only a merge step waits for a person", async () => {
+  const { stepWaitsForPerson } = await import("../view-model.ts");
+  assert.equal(stepWaitsForPerson({ kind: "merge", url: "https://github.com/o/r/pull/5" }), true);
+  for (const target of [{ kind: "loop", loopId: "x" }, { kind: "factory", title: "t", body: "b" }, { kind: "task", taskId: "t" }, { kind: "agent", prompt: "p" }, null]) {
+    assert.equal(stepWaitsForPerson(target), false);
+  }
+});
+
+test("merge: the approval shows the title, the branches, a short commit, the CI state and the URL", async () => {
+  const { mergeApprovalLines } = await import("../view-model.ts");
+  const facts = { url: "https://github.com/o/r/pull/5", title: "Add thing", source: "factory/r1", target: "main", head: "a".repeat(40), ci: "success" };
+  assert.deepEqual(mergeApprovalLines(facts), { title: "Add thing", branches: "factory/r1 → main", commit: "aaaaaaa", ci: "CI passed", url: facts.url });
+  assert.equal(mergeApprovalLines({ ...facts, title: "  " }).title, "(no title)");
+  const ci = (state) => mergeApprovalLines({ ...facts, ci: state }).ci;
+  assert.deepEqual(["pending", "failed", "none", "unknown"].map(ci), ["CI still running", "CI failed", "no CI", "CI state unknown"]);
+});

@@ -7,15 +7,18 @@ import { ChatDockSlot } from "../shell/chat-dock";
 import { DEFAULT_LIMITS, isLiveStatus, type ControllerRecord } from "./engine/record.ts";
 import { MAX_GOAL_CHARS } from "./engine/plan.ts";
 import {
+  answerControllerMerge,
   controllerLive,
+  controllerMergePending,
   pastControllerRuns,
   revertController,
   startController,
   stopController,
   subscribeController,
+  subscribeControllerMerge,
 } from "./engine/controller-host.ts";
 import type { SectionProps } from "@llmide/screens/shell";
-import { goalBriefOf, moneyText, pastOf, revertSummary, shownRecord, stepNav, stepOpensChat, viewOf, type ControllerView, type StepRow } from "./view-model.ts";
+import { goalBriefOf, mergeApprovalLines, moneyText, pastOf, revertSummary, shownRecord, stepNav, stepOpensChat, stepWaitsForPerson, viewOf, type ControllerView, type StepRow } from "./view-model.ts";
 import { chatRuntime } from "../chat/surface";
 import { useChatState } from "../chat/hooks";
 import { ApprovalsPanel } from "../chat/approvals";
@@ -99,6 +102,24 @@ function AgentApprovals({ chatId }: { chatId: string }): ReactNode {
   const rt = chatRuntime("chat");
   const state = useChatState(rt.controller, chatId);
   return <ApprovalsPanel noRules state={state} projectRoot={rt.root.current} decide={(req) => rt.controller.decide(chatId, req)} />;
+}
+
+/** A merge step's approval: what would be merged and the two answers. The run waits here (up to 15 minutes) and merges only on Merge. */
+function MergeApprovalBlock(): ReactNode {
+  const facts = useSyncExternalStore(subscribeControllerMerge, controllerMergePending);
+  if (facts === null) return null;
+  const line = mergeApprovalLines(facts);
+  return (
+    <div className="ctl-merge" role="group" aria-label="Approve this merge">
+      <p className="ctl-merge-title">{line.title}</p>
+      <p className="ctl-merge-line">{line.branches} · commit {line.commit} · {line.ci}</p>
+      <p className="ctl-merge-line">{line.url}</p>
+      <div className="ctl-merge-actions">
+        <Button tone="primary" onClick={() => answerControllerMerge("merge")}>Merge</Button>
+        <Button onClick={() => answerControllerMerge("decline")}>Don't merge</Button>
+      </div>
+    </div>
+  );
 }
 
 export default function ControllerScreen({ projectRoot, active = true }: Pick<SectionProps, "projectRoot"> & Partial<Pick<SectionProps, "active">>): ReactNode {
@@ -512,6 +533,7 @@ function RecordView({ record, view, onStop, onNewRun, onRunAgain, onRevert, reve
                   </div>
                   <p className="ctl-step-detail">{step.detail}</p>
                   {step.state === "running" && step.runId !== null && stepOpensChat(step.target) ? <AgentApprovals chatId={step.runId} /> : null}
+                  {step.state === "running" && stepWaitsForPerson(step.target) ? <MergeApprovalBlock /> : null}
                 </div>
                 {step.runId !== null && (stepNav(step.target) !== null || stepOpensChat(step.target)) ? (
                   <button

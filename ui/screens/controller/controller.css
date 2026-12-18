@@ -205,3 +205,9 @@
 @media (prefers-reduced-motion: reduce) {
   .ctl *, .ctl *::before, .ctl *::after { animation: none !important; transition: none !important; }
 }
+
+/* A merge step's approval: under the running step, the facts and the two answers. */
+.ctl-merge { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding: 8px 10px; border: 1px solid var(--tok-color-border); border-radius: 8px; background: var(--tok-color-surface); }
+.ctl-merge-title { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.ctl-merge-line { margin: 0; color: var(--tok-color-text-muted); font-size: var(--tok-type-caption-size); line-height: 1.4; overflow-wrap: anywhere; }
+.ctl-merge-actions { display: flex; gap: 8px; margin-top: 4px; }

@@ -1,5 +1,6 @@
 // The Controller screen's pure view model: turns a run record into the rows, status line and flags the screen shows.
 // No React and no host import, so every rule here is tested with node.
+import type { MergeFacts } from "./engine/merge-approval.ts";
 import { isLiveStatus, type ControllerRecord, type DataChange, type StepStatus } from "./engine/record.ts";
 import type { PlanProblem } from "./engine/check.ts";
 import type { ControllerStep, RunTarget } from "./engine/plan.ts";
@@ -33,6 +34,26 @@ export function stepNav(target: RunTarget | null): StepNav | null {
 /** An agent step's run is a Chat: its link opens that chat, not a Loop or the Factory. */
 export function stepOpensChat(target: RunTarget | null): boolean {
   return target?.kind === "agent";
+}
+
+/** A merge step waits for a person's answer (Merge / Don't merge) under the step, like an agent step's approvals. */
+export function stepWaitsForPerson(target: RunTarget | null): boolean {
+  return target?.kind === "merge";
+}
+
+const CI_TEXT: Readonly<Record<MergeFacts["ci"], string>> = {
+  success: "CI passed", pending: "CI still running", failed: "CI failed", none: "no CI", unknown: "CI state unknown",
+};
+
+/** The lines a merge approval shows: what is being merged, where, which commit, and what CI says. */
+export function mergeApprovalLines(facts: MergeFacts): { title: string; branches: string; commit: string; ci: string; url: string } {
+  return {
+    title: facts.title.trim() || "(no title)",
+    branches: `${facts.source} → ${facts.target}`,
+    commit: facts.head.slice(0, 7),
+    ci: CI_TEXT[facts.ci],
+    url: facts.url,
+  };
 }
 
 export interface ChangeRow {
