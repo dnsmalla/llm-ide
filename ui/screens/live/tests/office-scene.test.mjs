@@ -60,6 +60,8 @@ test("the scene's overlay labels use their own class and disposal releases the W
   assert.doesNotMatch(src, /label\.className = "of-label"/);
   assert.match(src, /label\.style\.cssText = labelStyle;/);
   assert.match(src, /"position:fixed"/);
+  assert.doesNotMatch(src, /"border:1px solid transparent"/, "state borders must come from office.css, not inline");
+  assert.doesNotMatch(src, /"box-shadow:/, "state glow must come from office.css, not inline");
   assert.match(src, /forceContextLoss\(\): void;/);
   assert.match(src, /renderer\.dispose\(\);\s*renderer\.forceContextLoss\(\);/);
 });
@@ -88,6 +90,16 @@ test("workstation avatars, monitors and hitboxes follow the oval seat positions"
   assert.match(src, /callbacks\.select\(agent\.id\)/);
 });
 
+test("the room shell, table and dashboard wall occlude workstations behind them", () => {
+  const src = sceneSrc();
+  assert.match(src, /const occluders: Object3DLike\[\] = \[room, table, dashboard\.group\];/);
+  const pick = src.slice(src.indexOf("function pick("), src.indexOf("function statusFor("));
+  assert.match(pick, /intersectObjects\(\[\.\.\.workstationTargets, \.\.\.occluders\], true\)/);
+  assert.match(pick, /const first = hits\[0\];/);
+  assert.match(pick, /return first \? findSlot\(first\.object\) : null;/);
+  assert.doesNotMatch(pick, /for \(const hit of hits\)/, "a table hit must not pass through to the next seat");
+});
+
 test("the scene has a neon dark room and a daylight light room", () => {
   const src = sceneSrc();
   assert.match(src, /SCENE_PALETTES/);
@@ -106,6 +118,15 @@ test("the dashboard canvases draw only roster, status and selection data", () =>
   assert.match(src, /selected\.focus/);
   assert.match(src, /selected\.status/);
   assert.doesNotMatch(src, /\b(revenue|pipeline|profit|sales|ARR|MRR)\b/i, "no invented financial metrics");
+});
+
+test("the dashboard canvases are sized and typed for the smallest stage height", () => {
+  const src = sceneSrc();
+  assert.match(src, /DASHBOARD_CANVAS = \{ width: 768, height: 444 \}/);
+  assert.match(src, /DASHBOARD_HEIGHT = 2\.4/);
+  assert.match(src, /setDashboardFont\(ctx, 700, 150\)/);
+  assert.match(src, /setDashboardFont\(ctx, 700, 116\)/);
+  assert.match(src, /setDashboardFont\(ctx, 700, 86\)/);
 });
 
 test("agent status reaches the monitor glow, the answering orb and the labels", () => {

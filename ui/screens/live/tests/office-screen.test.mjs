@@ -66,16 +66,18 @@ test("the office renders the shared roster and the no-WebGL fallback", async () 
   assert.match(out, /Start agent meeting/);
 });
 
-test("the accessible roster lists eight desks, each agent's source and skill, and Select/Edit/Remove; empty desks offer Add agent", () => {
+test("the accessible roster lists eight workstations, each agent's source and skill, and Select/Edit/Remove; empty workstations offer Add agent", () => {
   const out = screen();
   assert.equal(count(out, /class="of-roster-seat"/g), 8);
   assert.match(out, /class="of-agent-name">Docs agent<\/span><span class="of-agent-detail">Documentation evidence · meeting-docs<\/span>/);
+  assert.match(out, /4 of 8 workstations used/);
+  assert.equal(count(out, /class="of-agent-detail">Empty workstation<\/span>/g), 4);
   for (const name of ["Docs agent", "Code agent", "Graph agent", "Self-Heal agent"]) {
     assert.match(out, new RegExp(`aria-label="Select ${name}"`));
     assert.match(out, new RegExp(`aria-label="Edit ${name}"`));
     assert.match(out, new RegExp(`aria-label="Remove ${name} from the office"`));
   }
-  assert.equal(count(out, /aria-label="Add agent to an empty desk"/g), 4);
+  assert.equal(count(out, /aria-label="Add agent to an empty workstation"/g), 4);
   assert.match(out, /class="of-roster"[^>]*aria-label="Agents in the office"/);
 });
 
@@ -96,7 +98,7 @@ test("the last agent cannot be removed and adding is disabled at eight agents", 
   }));
   const full = screen({ deps: fakeOfficeDeps({ readAgents: () => ({ agents: [...DEFAULT_AGENTS.agents, ...extras] }) }) });
   assert.equal(count(full, /class="of-roster-seat"/g), 8);
-  assert.doesNotMatch(full, /aria-label="Add agent to an empty desk"/, "no empty desk at eight agents");
+  assert.doesNotMatch(full, /aria-label="Add agent to an empty workstation"/, "no empty workstation at eight agents");
   assert.equal(count(full, /<button[^>]*disabled=""[^>]*>Add agent<\/button>/g), 2, "both Add agent controls are disabled");
 });
 
@@ -170,6 +172,7 @@ test("the screen passes the project name, real status summary and theme mode int
 
 test("the scene labels get selected, answering and error styling without losing the panel styles", () => {
   const css = readFileSync(new URL("../office.css", import.meta.url), "utf8");
+  assert.match(css, /\.of-scene-label \{ border: 1px solid transparent; box-shadow:/);
   assert.match(css, /\.of-scene-label\[data-selected="true"\]/);
   assert.match(css, /\.of-scene-label\[data-status="answering"\]/);
   assert.match(css, /\.of-scene-label\[data-status="error"\]/);

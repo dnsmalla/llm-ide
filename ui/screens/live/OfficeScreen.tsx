@@ -1,7 +1,7 @@
-// The AI Office: the same per-project agents as Agent meeting, shown at desks. The 3D scene is a
-// decorative presentation; the accessible roster beneath it owns every action. The office asks one
-// selected agent through the existing meeting task with that agent's bounded history, and never
-// starts the meeting itself — it switches to the Agent meeting tab.
+// The AI Office: the same per-project agents as Agent meeting, shown at workstations around one
+// command table. The 3D scene is a decorative presentation; the accessible roster beneath it owns
+// every action. The office asks one selected agent through the existing meeting task with that
+// agent's bounded history, and never starts the meeting itself — it switches to the Agent meeting tab.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, StatusBanner } from "@llmide/ui-kit";
 import { AgentDialog } from "../meeting/AgentEditor.tsx";
@@ -339,7 +339,7 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
             <h2 className="of-title">AI Office</h2>
             <p className="of-project">{projectLabel}</p>
           </div>
-          <p className="of-hint">Select a desk or an agent in the roster. The office asks one agent at a time through the Agent meeting task; it never starts a meeting itself.</p>
+          <p className="of-hint">Select a workstation or an agent in the roster. The office asks one agent at a time through the Agent meeting task; it never starts a meeting itself.</p>
         </header>
 
         {active && (
@@ -356,7 +356,7 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
         <section className="of-roster-card" aria-label="Office roster">
           <div className="of-roster-head">
             <h3 className="of-label">Agents</h3>
-            <span className="of-hint">{agents.agents.length} of {MAX_AGENTS} desks used</span>
+            <span className="of-hint">{agents.agents.length} of {MAX_AGENTS} workstations used</span>
             <Button onClick={openAdd} disabled={!canAdd} label={atMax ? `Add agent (a meeting can have at most ${MAX_AGENTS} agents)` : "Add agent"}>Add agent</Button>
           </div>
           <ul className="of-roster" data-fallback={fallback ? "true" : undefined} aria-label="Agents in the office">
@@ -388,8 +388,8 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
                     </>
                   ) : (
                     <>
-                      <span className="of-agent-detail">Empty desk</span>
-                      <Button onClick={openAdd} disabled={!canAdd} label="Add agent to an empty desk">Add agent</Button>
+                      <span className="of-agent-detail">Empty workstation</span>
+                      <Button onClick={openAdd} disabled={!canAdd} label="Add agent to an empty workstation">Add agent</Button>
                     </>
                   )}
                 </li>
@@ -474,7 +474,7 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
         ) : (
           <div className="of-panel-empty">
             <h2 className="of-panel-title">No agent selected</h2>
-            <p className="of-hint">Select a desk in the scene or an agent in the roster to see its role and ask it a question.</p>
+            <p className="of-hint">Select a workstation in the scene or an agent in the roster to see its role and ask it a question.</p>
           </div>
         )}
 

@@ -20,13 +20,13 @@
 
 /* The scene's own DOM labels (above the canvas, pointer-free) pick up the same state words as the
    roster: selected and answering/error have a border, never colour alone in the accessible list. */
-.of-scene-label { border-color: transparent; }
+.of-scene-label { border: 1px solid transparent; box-shadow: 0 1px 4px rgba(0, 0, 0, .35); }
 .of-scene-label[data-selected="true"] { border-color: var(--tok-color-accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--tok-color-accent) 55%, transparent), 0 2px 10px rgba(0, 0, 0, .4); }
 .of-scene-label[data-status="answering"] { border-color: var(--tok-color-warning); }
 .of-scene-label[data-status="error"] { border-color: var(--tok-color-danger); }
 .of-fallback { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; padding: 16px; background: color-mix(in srgb, var(--tok-color-surface) 88%, transparent); color: var(--tok-color-text-muted); font-size: 12px; line-height: 1.45; text-align: center; }
 
-/* The accessible roster: the same desks, agents and actions as the scene. Each seat is a row a
+/* The accessible roster: the same workstations, agents and actions as the scene. Each seat is a row a
    keyboard user can tab through, and every status carries its word beside its colour. */
 .of-roster-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--tok-color-border); border-radius: 12px; background: var(--tok-color-surface); }
 .of-roster-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

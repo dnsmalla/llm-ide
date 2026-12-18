@@ -216,13 +216,15 @@ const TABLE_SURFACE_Y = 0.82;
 const SEAT_LOCAL_Z = -0.08;
 const KEYBOARD_LOCAL_Z = 0.68;
 const MONITOR_LOCAL_Z = 0.84;
-const LABEL_Y = 1.98;
-const DASHBOARD_WIDTH = 3.85;
-const DASHBOARD_HEIGHT = 1.925;
-const DASHBOARD_Y = 2.46;
+const LABEL_Y = 1.72;
+const DASHBOARD_WIDTH = 4.15;
+const DASHBOARD_HEIGHT = 2.4;
+const DASHBOARD_Y = 2.55;
 const DASHBOARD_XS = [-4.45, 0, 4.45];
-const DASHBOARD_CANVAS = { width: 768, height: 384 };
-const CAMERA = { fov: 38, x: 0, y: 8.7, z: 12.4, targetX: 0, targetY: 0.95, targetZ: -0.35 };
+const DASHBOARD_CANVAS = { width: 768, height: 444 };
+// Closer and a little tighter than the first pass: the wall dashboards need to stay legible even
+// at the smallest stage height the panel allows, while the front workstations remain in frame.
+const CAMERA = { fov: 37, x: 0, y: 7.8, z: 10.8, targetX: 0, targetY: 0.6, targetZ: -0.6 };
 const MAX_PIXEL_RATIO = 1.5;
 
 interface Palette {
@@ -232,7 +234,6 @@ interface Palette {
   table: ColorLike;
   tableBase: ColorLike;
   chair: ColorLike;
-  leg: ColorLike;
   monitorBody: ColorLike;
   keyboard: ColorLike;
   screen: ColorLike;
@@ -266,7 +267,6 @@ interface SceneThemeSpec {
     table: number;
     tableBase: number;
     chair: number;
-    leg: number;
     monitorBody: number;
     keyboard: number;
     screen: number;
@@ -289,36 +289,35 @@ interface SceneThemeSpec {
 // scene's own colours (not the reference's mock numbers): the dashboards draw only real state.
 const SCENE_PALETTES: Record<OfficeThemeMode, SceneThemeSpec> = {
   dark: {
-    clear: 0x050b16,
-    ambientColor: 0xdcecff,
-    ambientIntensity: 0.85,
-    sunColor: 0xb8e0ff,
-    sunIntensity: 2.25,
-    fillColor: 0x4fa8ff,
-    fillIntensity: 0.5,
+    clear: 0x061225,
+    ambientColor: 0xd7e9ff,
+    ambientIntensity: 0.95,
+    sunColor: 0xa9d8ff,
+    sunIntensity: 2.35,
+    fillColor: 0x3f9dff,
+    fillIntensity: 0.75,
     colors: {
-      floor: 0x081426,
-      wall: 0x0a1830,
-      sideWall: 0x081326,
-      table: 0xcf9358,
-      tableBase: 0x1a2638,
-      chair: 0x1c2b45,
-      leg: 0x162033,
-      monitorBody: 0x162238,
-      keyboard: 0x2b3a55,
-      screen: 0x0f2138,
-      add: 0x8fdcff,
-      hover: 0x4fd1ff,
-      selected: 0x7fe3ff,
-      answering: 0xffcf5c,
-      error: 0xff6b81,
-      accent: 0x5fd8ff,
-      docs: 0x5fd8ff,
-      code: 0x8b9bff,
-      graph: 0x56e6a5,
-      selfHeal: 0xff7a8a,
-      folder: 0xffd166,
-      floorGlow: 0x2ac7ff,
+      floor: 0x0a1a33,
+      wall: 0x0c2344,
+      sideWall: 0x091b35,
+      table: 0xd59a5f,
+      tableBase: 0x1a2a42,
+      chair: 0x1e3050,
+      monitorBody: 0x17263f,
+      keyboard: 0x2d405e,
+      screen: 0x0f2440,
+      add: 0x93e4ff,
+      hover: 0x57d9ff,
+      selected: 0x86eaff,
+      answering: 0xffd166,
+      error: 0xff7088,
+      accent: 0x69ddff,
+      docs: 0x69ddff,
+      code: 0x8f9fff,
+      graph: 0x5aebb0,
+      selfHeal: 0xff8095,
+      folder: 0xffd56b,
+      floorGlow: 0x37d2ff,
     },
   },
   light: {
@@ -336,7 +335,6 @@ const SCENE_PALETTES: Record<OfficeThemeMode, SceneThemeSpec> = {
       table: 0xc98f58,
       tableBase: 0x9c8a6d,
       chair: 0xcfdae5,
-      leg: 0x8494a5,
       monitorBody: 0x8f9baa,
       keyboard: 0xb3bfcc,
       screen: 0xd8ecf4,
@@ -372,29 +370,29 @@ interface DashboardColors {
 
 const DASHBOARD_THEMES: Record<OfficeThemeMode, DashboardColors> = {
   dark: {
-    background: "#07131f",
-    border: "#1d4b63",
-    title: "#7fe3ff",
-    text: "#e8fbff",
-    muted: "#7fa7bd",
-    accent: "#5fd8ff",
-    track: "#122a3c",
-    grid: "#16384c",
-    available: "#56e6a5",
-    answering: "#ffcf5c",
-    error: "#ff7a8a",
+    background: "#061321",
+    border: "#2c86a8",
+    title: "#8ff2ff",
+    text: "#f2fdff",
+    muted: "#8bb6cc",
+    accent: "#6fe4ff",
+    track: "#12314a",
+    grid: "#1c4b66",
+    available: "#5df0b2",
+    answering: "#ffd166",
+    error: "#ff8398",
   },
   light: {
     background: "#f6fafd",
-    border: "#b8cddc",
+    border: "#a9c3d6",
     title: "#1c6f92",
     text: "#12283b",
-    muted: "#5c7387",
+    muted: "#4f687e",
     accent: "#1f7fa8",
     track: "#dbe8f1",
     grid: "#d7e4ee",
     available: "#24855b",
-    answering: "#b27400",
+    answering: "#a86b00",
     error: "#b3413a",
   },
 };
@@ -414,7 +412,6 @@ function readPalette(THREE: ThreeApi, mode: OfficeThemeMode): Palette {
     table: c(colors.table),
     tableBase: c(colors.tableBase),
     chair: c(colors.chair),
-    leg: c(colors.leg),
     monitorBody: c(colors.monitorBody),
     keyboard: c(colors.keyboard),
     screen: c(colors.screen),
@@ -469,13 +466,16 @@ function paintDashboardBase(panel: DashboardPanel, colors: DashboardColors): Can
   ctx.fillStyle = colors.background;
   ctx.fillRect(0, 0, width, height);
   ctx.strokeStyle = colors.border;
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 4;
   ctx.strokeRect(14, 14, width - 28, height - 28);
+  ctx.strokeStyle = colors.grid;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(24, 24, width - 48, height - 48);
   ctx.fillStyle = colors.accent;
-  ctx.fillRect(14, 14, width - 28, 6);
+  ctx.fillRect(14, 14, width - 28, 8);
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
-  setDashboardFont(ctx, 700, 30);
+  setDashboardFont(ctx, 700, 48);
   ctx.fillStyle = colors.title;
   return ctx;
 }
@@ -484,20 +484,20 @@ function paintProjectPanel(panel: DashboardPanel, summary: OfficeDashboardSummar
   const ctx = paintDashboardBase(panel, colors);
   if (!ctx) return;
   const { width, height } = panel.canvas;
-  ctx.fillText("AI OFFICE", 48, 78);
-  setDashboardFont(ctx, 700, 52);
+  ctx.fillText("AI OFFICE", 48, 72);
+  setDashboardFont(ctx, 700, 86);
   ctx.fillStyle = colors.text;
-  ctx.fillText(fitDashboardText(ctx, summary.project, width - 96), 48, 158);
-  setDashboardFont(ctx, 600, 24);
+  ctx.fillText(fitDashboardText(ctx, summary.project, width - 96), 48, 178);
+  setDashboardFont(ctx, 600, 44);
   ctx.fillStyle = colors.muted;
-  ctx.fillText("WORKSTATIONS", 48, 218);
-  setDashboardFont(ctx, 700, 88);
+  ctx.fillText("WORKSTATIONS", 48, 252);
+  setDashboardFont(ctx, 700, 150);
   ctx.fillStyle = colors.accent;
-  ctx.fillText(`${summary.occupied} / ${summary.capacity}`, 48, 318);
+  ctx.fillText(`${summary.occupied} / ${summary.capacity}`, 48, 386);
   const barX = 48;
-  const barY = height - 40;
+  const barY = height - 30;
   const barWidth = width - 96;
-  const barHeight = 14;
+  const barHeight = 12;
   ctx.fillStyle = colors.track;
   ctx.fillRect(barX, barY, barWidth, barHeight);
   const fraction = summary.capacity > 0 ? Math.min(1, summary.occupied / summary.capacity) : 0;
@@ -509,33 +509,33 @@ function paintStatusPanel(panel: DashboardPanel, summary: OfficeDashboardSummary
   const ctx = paintDashboardBase(panel, colors);
   if (!ctx) return;
   const { width } = panel.canvas;
-  ctx.fillText("TEAM STATUS", 48, 78);
+  ctx.fillText("TEAM STATUS", 48, 72);
   const rows: Array<{ label: string; count: number; color: string }> = [
     { label: STATUS_TEXT.available, count: summary.available, color: colors.available },
     { label: STATUS_TEXT.answering, count: summary.answering, color: colors.answering },
     { label: STATUS_TEXT.error, count: summary.error, color: colors.error },
   ];
   rows.forEach((row, index) => {
-    const y = 152 + index * 80;
+    const y = 180 + index * 108;
     ctx.fillStyle = row.color;
     ctx.beginPath();
-    ctx.arc(64, y - 10, 12, 0, Math.PI * 2);
+    ctx.arc(66, y - 16, 20, 0, Math.PI * 2);
     ctx.fill();
-    setDashboardFont(ctx, 600, 30);
+    setDashboardFont(ctx, 600, 46);
     ctx.textAlign = "left";
     ctx.fillStyle = colors.text;
-    ctx.fillText(row.label, 94, y);
-    setDashboardFont(ctx, 700, 64);
+    ctx.fillText(row.label, 102, y);
+    setDashboardFont(ctx, 700, 116);
     ctx.textAlign = "right";
     ctx.fillStyle = row.color;
-    ctx.fillText(String(row.count), width - 48, y + 6);
+    ctx.fillText(String(row.count), width - 48, y + 8);
     ctx.textAlign = "left";
     if (index < rows.length - 1) {
       ctx.strokeStyle = colors.grid;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(48, y + 28);
-      ctx.lineTo(width - 48, y + 28);
+      ctx.moveTo(48, y + 36);
+      ctx.lineTo(width - 48, y + 36);
       ctx.stroke();
     }
   });
@@ -545,37 +545,31 @@ function paintSelectedPanel(panel: DashboardPanel, summary: OfficeDashboardSumma
   const ctx = paintDashboardBase(panel, colors);
   if (!ctx) return;
   const { width } = panel.canvas;
-  ctx.fillText("SELECTED AGENT", 48, 78);
+  ctx.fillText("SELECTED AGENT", 48, 72);
   const selected = summary.selected;
   if (!selected) {
-    setDashboardFont(ctx, 700, 52);
+    setDashboardFont(ctx, 700, 80);
     ctx.fillStyle = colors.text;
-    ctx.fillText("No agent selected", 48, 176);
-    setDashboardFont(ctx, 500, 28);
+    ctx.fillText(fitDashboardText(ctx, "No agent selected", width - 96), 48, 198);
+    setDashboardFont(ctx, 500, 50);
     ctx.fillStyle = colors.muted;
-    ctx.fillText("Select a seat to focus an agent.", 48, 232);
+    ctx.fillText("Select a seat to focus.", 48, 286);
     return;
   }
-  setDashboardFont(ctx, 600, 22);
-  ctx.fillStyle = colors.muted;
-  ctx.fillText("AGENT", 48, 128);
-  setDashboardFont(ctx, 700, 52);
+  setDashboardFont(ctx, 700, 86);
   ctx.fillStyle = colors.text;
-  ctx.fillText(fitDashboardText(ctx, selected.name, width - 96), 48, 182);
-  setDashboardFont(ctx, 600, 22);
+  ctx.fillText(fitDashboardText(ctx, selected.name, width - 96), 48, 178);
+  setDashboardFont(ctx, 600, 42);
   ctx.fillStyle = colors.muted;
-  ctx.fillText("FOCUS", 48, 228);
-  setDashboardFont(ctx, 600, 32);
-  ctx.fillStyle = colors.text;
-  ctx.fillText(fitDashboardText(ctx, selected.focus, width - 96), 48, 270);
+  ctx.fillText(fitDashboardText(ctx, `Focus: ${selected.focus}`, width - 96), 48, 260);
   const color = dashboardStatusColor(colors, selected.status);
   ctx.fillStyle = color;
   ctx.beginPath();
-  ctx.arc(64, 326, 12, 0, Math.PI * 2);
+  ctx.arc(68, 372, 18, 0, Math.PI * 2);
   ctx.fill();
-  setDashboardFont(ctx, 700, 36);
+  setDashboardFont(ctx, 700, 62);
   ctx.textAlign = "left";
-  ctx.fillText(STATUS_TEXT[selected.status], 92, 338);
+  ctx.fillText(`Status: ${STATUS_TEXT[selected.status]}`, 102, 392);
 }
 
 interface DashboardPanel {
@@ -633,7 +627,6 @@ interface WorkSlot {
   addMarker: GroupLike;
   label: HTMLDivElement;
   agent: OfficeDeskEntry["agent"];
-  status: OfficeAgentStatus | null;
   answering: boolean;
 }
 
@@ -758,6 +751,9 @@ export function createOfficeScene(
   // ---- Three large dashboard panels on the back wall ----------------------------------------
   const dashboard = createDashboardWall(THREE);
   scene.add(dashboard.group);
+  // The room shell, table and wall panels are opaque. They join the raycast only as occluders, so
+  // a click that lands on them is no-seat rather than passing through to a workstation behind them.
+  const occluders: Object3DLike[] = [room, table, dashboard.group];
   let dashboardKey = "";
   function refreshDashboard(summary: OfficeDashboardSummary): void {
     const key = JSON.stringify(summary);
@@ -785,7 +781,6 @@ export function createOfficeScene(
   };
   const material = {
     chair: new THREE.MeshStandardMaterial({ color: palette.chair, roughness: 0.86 }),
-    leg: new THREE.MeshStandardMaterial({ color: palette.leg, roughness: 0.88 }),
     monitorBody: new THREE.MeshStandardMaterial({ color: palette.monitorBody, roughness: 0.74 }),
     keyboard: new THREE.MeshStandardMaterial({ color: palette.keyboard, roughness: 0.8 }),
     hover: new THREE.MeshBasicMaterial({ color: palette.hover, transparent: true, opacity: 0.16, depthWrite: false }),
@@ -808,13 +803,11 @@ export function createOfficeScene(
     "display:none",
     "padding:1px 6px",
     "border-radius:5px",
-    "border:1px solid transparent",
     "background:rgba(0,0,0,.55)",
     "background:color-mix(in srgb,var(--tok-color-surface,#1b1f27) 86%,transparent)",
     "color:var(--tok-color-text,#eef0f4)",
     "font:600 11px/1.5 system-ui,-apple-system,sans-serif",
     "white-space:nowrap",
-    "box-shadow:0 1px 4px rgba(0,0,0,.35)",
     "transform:translate(-50%,-100%)",
     "will-change:transform",
   ].join(";");
@@ -925,7 +918,6 @@ export function createOfficeScene(
       addMarker,
       label,
       agent: null,
-      status: null,
       answering: false,
     });
   }
@@ -962,12 +954,11 @@ export function createOfficeScene(
     pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
     pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(pointer, camera);
-    const hits = raycaster.intersectObjects(workstationTargets, true);
-    for (const hit of hits) {
-      const slot = findSlot(hit.object);
-      if (slot) return slot;
-    }
-    return null;
+    // Stop at the first opaque hit: a table/room hit is no-seat, never a pass-through to the seat
+    // hidden behind it. Workstation children still resolve to their seat through findSlot.
+    const hits = raycaster.intersectObjects([...workstationTargets, ...occluders], true);
+    const first = hits[0];
+    return first ? findSlot(first.object) : null;
   }
 
   function statusFor(agent: OfficeDeskEntry["agent"]): OfficeAgentStatus | null {
@@ -982,7 +973,6 @@ export function createOfficeScene(
     const status = statusFor(agent);
     const answering = status === "answering";
     const errored = status === "error";
-    slot.status = status;
     slot.answering = answering;
     slot.selectionPlane.visible = selected;
     slot.hoverPlane.visible = hovered && !selected;

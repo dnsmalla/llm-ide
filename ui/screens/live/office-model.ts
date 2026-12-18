@@ -11,8 +11,13 @@ export const OFFICE_SEAT_ORBIT = { radiusX: 3.75, radiusZ: 2.45 } as const;
 export interface OfficeDesk { index: number; x: number; z: number; rotation: number }
 // Start half a step off the front centre so no chair sits dead-centre in front of the wall.
 const SEAT_START = Math.PI / 8;
+// Spread roster order around the oval: the even slots first (front-right, back-right, back-left,
+// front-left), then the odd slots between them. With the default four agents, indices 0-3 land in
+// four quadrants instead of clustering on the right/back; index 0 remains the first roster agent.
+const SEAT_ORDER = [0, 2, 4, 6, 1, 3, 5, 7] as const;
 export const OFFICE_DESKS: readonly OfficeDesk[] = Array.from({ length: MAX_OFFICE_AGENTS }, (_, index) => {
-  const angle = SEAT_START + (index / MAX_OFFICE_AGENTS) * Math.PI * 2;
+  const slot = SEAT_ORDER[index % SEAT_ORDER.length];
+  const angle = SEAT_START + (slot / MAX_OFFICE_AGENTS) * Math.PI * 2;
   const x = OFFICE_TABLE.x + OFFICE_SEAT_ORBIT.radiusX * Math.sin(angle);
   const z = OFFICE_TABLE.z + OFFICE_SEAT_ORBIT.radiusZ * Math.cos(angle);
   // A group's local +z points at (sin(rotation), cos(rotation)), so aim it at the table centre.

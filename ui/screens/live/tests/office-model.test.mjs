@@ -49,6 +49,16 @@ test("the eight workstations sit on the oval orbit around the command table and 
   }
 });
 
+test("the default four agents are spread across the four quadrants of the oval", () => {
+  const quadrants = officeDesks(DEFAULT_AGENTS).slice(0, 4).map((seat) => {
+    const side = seat.x < OFFICE_TABLE.x ? "left" : "right";
+    const depth = seat.z < OFFICE_TABLE.z ? "back" : "front";
+    return `${side}-${depth}`;
+  });
+  assert.equal(new Set(quadrants).size, 4);
+  assert.deepEqual([...quadrants].sort(), ["left-back", "left-front", "right-back", "right-front"]);
+});
+
 test("the scene theme keeps dark and midnight in the dark room and gives light the daylight variant", () => {
   assert.equal(officeSceneTheme("dark"), "dark");
   assert.equal(officeSceneTheme("midnight"), "dark");
