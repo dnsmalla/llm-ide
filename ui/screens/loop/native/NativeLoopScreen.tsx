@@ -240,6 +240,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   runCommandsRef.current = runCommands;
   const queueMigrated = useRef(false);
   const [runs, setRuns] = useState<LoopRunIndexEntry[]>([]);
+  const [runsLoaded, setRunsLoaded] = useState(false);
   const [workRoot, setWorkRoot] = useState<string | null>(null);
   const [selectedRun, setSelectedRun] = useState<LoopRunIndexEntry | null>(null);
   // Back from a past run, the live log is mounted again at its top: show its end and follow it.
@@ -366,9 +367,10 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   }, [projectRoot, load]);
 
   useEffect(() => {
-    if (!projectRoot) { setRuns([]); return; }
+    if (!projectRoot) { setRuns([]); setRunsLoaded(false); return; }
     let live = true;
-    void readRecentRuns(fs, 50).then((r) => { if (live) setRuns(r); }).catch(() => { if (live) setRuns([]); });
+    const done = (r: LoopRunIndexEntry[]) => { if (live) { setRuns(r); setRunsLoaded(true); } };
+    void readRecentRuns(fs, 50).then(done, () => done([]));
     return () => { live = false; };
   }, [fs, projectRoot, notice, finishedTick]);
 
@@ -422,6 +424,17 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
     setRunRecord(record);
     setRunRecordLoaded(true);
   };
+
+  // On the first load, the selected loop's latest run is the useful log; later runs own the live log.
+  const initialLogOpenedRef = useRef(false);
+  useEffect(() => {
+    if (initialLogOpenedRef.current || !runsLoaded || selectedLoopId === null) return;
+    initialLogOpenedRef.current = true;
+    if (runningRef.current || runningStageRef.current || startingRef.current || startGateRef.current.held || managedActive !== null) return;
+    setRunLog([]);
+    const latest = runs.find((r) => r.loopId === selectedLoopId);
+    if (latest) void openRun(latest);
+  }, [runsLoaded, selectedLoopId, runs, managedActive]);
 
   /** Back to the live log. Nothing about the run is discarded; the journal still has it. */
   const closeRun = () => {
