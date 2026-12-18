@@ -12283,7 +12283,7 @@ paths:
                   description: "The open PR/MR of the same repository that replaces it"
       responses:
         "200":
-          description: "closed is true after the old request got its comment and was closed; false (nothing changed) when it was no longer open or its replacement is not open."
+          description: "closed is true after the old request got its comment and was closed; false (nothing changed) when it was no longer open, its replacement is not open, or either one's source branch is not a Loop branch (factory/<run id> or loop/<slug>)."
           content:
             application/json:
               schema:
@@ -12298,6 +12298,7 @@ paths:
                     enum:
                       - "not_open"
                       - "replacement_not_open"
+                      - "not_a_loop_branch"
   /kb/loop/improve/decide:
     post:
       tags:

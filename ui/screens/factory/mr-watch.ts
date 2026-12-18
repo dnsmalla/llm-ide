@@ -20,8 +20,10 @@ export interface MrWatchDeps {
   /** Conflict redo state per card: how many redos started, and the old MR to close once the new one is open. */
   readFixes(): Record<string, ConflictFix>;
   writeFixes(fixes: Record<string, ConflictFix>): void;
-  /** POST /kb/loop/close-superseded; true when the old MR is closed or already was, false when it must be retried. */
-  closeSuperseded(oldUrl: string, newUrl: string): Promise<boolean>;
+  /** POST /kb/loop/close-superseded: "closed", "kept" (the core answered that it will never close it), or "retry". */
+  closeSuperseded(oldUrl: string, newUrl: string): Promise<"closed" | "kept" | "retry">;
+  /** Stops a run (run-manager cancelRun). */
+  cancel(runId: string): void;
   start: StartRunFn;
   notice(message: string): void;
 }
@@ -57,25 +59,31 @@ export async function watchMrsOnce(d: MrWatchDeps): Promise<number> {
       const f = assembleFacts(item, { projectRoot: root, live: d.live() as LiveRun[], records, worktrees: worktrees as ReadonlyMap<string, unknown>, interrupted, ship, lastKnown: new Map() });
       // Keyed by project too: the same issue can be a card in two projects.
       const countKey = `${root}\u0000${item.key}`;
-      if (f.ship?.state === "merged" && fixes[countKey]) { delete fixes[countKey]; fixesChanged = true; }
-      if (f.ship?.state === "merged" && counts[countKey]) { delete counts[countKey]; changed = true; continue; }
-      // A redo opened its own MR: the old conflicting one can go. It closes only after the new one exists, so a redo
-      // that failed leaves the old MR alone.
+      // A redo opened its own MR (even one that merged since): the old conflicting one can go. It closes only after the
+      // new one exists, so a redo that failed leaves the old MR alone. Any answer from the core ends the attempt.
       const fix = fixes[countKey];
       const newUrl = f.lastRecord?.ship?.url;
-      if (fix?.old && newUrl && newUrl !== fix.old && (await d.closeSuperseded(fix.old, newUrl).catch(() => false))) {
+      const closing = fix?.old && newUrl && newUrl !== fix.old ? await d.closeSuperseded(fix.old, newUrl).catch(() => "retry" as const) : "retry";
+      if (fix && closing !== "retry") {
         fixes[countKey] = { n: fix.n, old: null };
         fixesChanged = true;
-        d.notice(`"${item.title}" was redone on the current base; the old merge-conflicted MR is closed.`);
+        if (closing === "closed") d.notice(`"${item.title}" was redone on the current base; the old merge-conflicted MR is closed.`);
       }
+      if (f.ship?.state === "merged" && fixes[countKey] && !fixes[countKey].old) { delete fixes[countKey]; fixesChanged = true; }
+      if (f.ship?.state === "merged" && counts[countKey]) { delete counts[countKey]; changed = true; continue; }
       if (autoConflict(f, fixes[countKey]?.n ?? 0) && f.lastRecord?.ship) {
         const key = `${root}\u0000${item.key}\u0000${f.lastRecord.entry?.id ?? ""}`;
         if (!conflictStarted.has(key)) {
           conflictStarted.add(key);
           let runId: string | null = null;
           try { runId = d.start(root, item, "full"); } catch { conflictStarted.delete(key); }
+          // A run the card does not list would never close the old MR and would be started again after a restart.
+          // The key stays taken, so a card whose list cannot be written is not started and cancelled again every check.
+          if (runId && !(await attachRun(fs, item.key, runId).then(() => true, () => false))) {
+            d.cancel(runId);
+            runId = null;
+          }
           if (runId) {
-            await attachRun(fs, item.key, runId).catch(() => undefined);
             fixes[countKey] = { n: (fixes[countKey]?.n ?? 0) + 1, old: f.lastRecord.ship.url };
             fixesChanged = true;
             d.notice(`The MR for "${item.title}" has a merge conflict: it is redone from the current base, and the old MR closes once the new one is open.`);

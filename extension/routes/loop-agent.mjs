@@ -63,7 +63,7 @@ import { verifyBusHostProof } from '../core/host-approval.mjs';
 import { getSecret, makeSecretReader } from '../server/vault.mjs';
 import { createDraftPr, assertSafeBaseBranch } from '../agents/github-pr.mjs';
 import {
-  closeSuperseded, commitAndPush, commitLintFix, createDraftMr, currentBranch, findOpenRequest, lintStyleNote, neutraliseMentions, neutraliseShipText, parseLintCommitBody, parseShipBody, parseSyncBody, scanShipText, isFactoryWorktree, isProviderWebUrl, originMatchesRepo, mergedHeadOf, fetchBase,
+  closeSuperseded, requestRef, commitAndPush, commitLintFix, createDraftMr, currentBranch, findOpenRequest, lintStyleNote, neutraliseMentions, neutraliseShipText, parseLintCommitBody, parseShipBody, parseSyncBody, scanShipText, isFactoryWorktree, isProviderWebUrl, originMatchesRepo, mergedHeadOf, fetchBase,
 } from '../agents/factory-ship.mjs';
 import { pollRequest, MAX_SHIP_STATUS_REQUESTS } from '../agents/factory-status.mjs';
 
@@ -602,7 +602,9 @@ async function handleCloseSuperseded(req, res, { userId } = {}, deps = {}) {
   if (enforceRouteAuthority(getDb(), req, res)) return true;
   const decision = authorizeAction(getDb(), userId, 'external.write', { req });
   if (!decision.ok) return shipFail(res, decision.status, decision.code, decision.message);
-  const provider = b.url.startsWith('https://gitlab.com/') ? 'gitlab' : 'github';
+  // The provider comes from the same parser closeSuperseded uses, so the token, the push switch and the host always agree.
+  const provider = requestRef(b.url)?.provider;
+  if (!provider) return shipFail(res, 400, 'VALIDATION_FAILED', 'url must be a github.com pull request or a gitlab.com merge request');
   const pushOff = pushOffMessage(pushOffProviders(userId), provider);
   if (pushOff) return shipFail(res, 403, 'PUSH_DISABLED', pushOff);
   const token = getSecret(getDb(), userId, `${provider}.token`);

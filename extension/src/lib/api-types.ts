@@ -6787,10 +6787,10 @@ export type PostKbLoopCloseSupersededRequest = {
   };
 };
 
-/** closed is true after the old request got its comment and was closed; false (nothing changed) when it was no longer open or its replacement is not open. */
+/** closed is true after the old request got its comment and was closed; false (nothing changed) when it was no longer open, its replacement is not open, or either one's source branch is not a Loop branch (factory/<run id> or loop/<slug>). */
 export type PostKbLoopCloseSupersededResponse200 = {
   closed: boolean;
-  reason?: "not_open" | "replacement_not_open";
+  reason?: "not_open" | "replacement_not_open" | "not_a_loop_branch";
 };
 
 /** Request parts for `POST /kb/loop/sync-base` (schema/http/live-loop-misc.schema.json). */

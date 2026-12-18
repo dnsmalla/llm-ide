@@ -290,9 +290,12 @@ function installMrWatch(hostFs: ReturnType<typeof createHostFs>, activeProject: 
       writeFixes: writeConflictFixes,
       closeSuperseded: async (url, supersededBy) => {
         const r = await core.requestRaw("/kb/loop/close-superseded", { method: "POST", body: { url, supersededBy }, timeoutMs: 30_000 });
-        const body = r.body as { closed?: unknown; reason?: unknown } | null;
-        return r.status === 200 && (body?.closed === true || body?.reason === "not_open");
+        // A 200 or a refused request is final; a missing token, the push switch or a provider failure is retried.
+        const body = r.body as { closed?: unknown; error?: { code?: unknown } } | null;
+        if (r.status === 200) return body?.closed === true ? "closed" : "kept";
+        return r.status === 400 && body?.error?.code === "VALIDATION_FAILED" ? "kept" : "retry";
       },
+      cancel: cancelRun,
       start: startRun,
       notice: postRunNotice,
     }).finally(() => { busy = false; });
