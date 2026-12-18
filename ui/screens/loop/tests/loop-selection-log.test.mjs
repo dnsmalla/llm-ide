@@ -53,12 +53,13 @@ test("a queued managed run becoming active closes an auto-opened past run", () =
   assert.match(body, /setRunRecord\(null\)/);
 });
 
-test("the first load opens the selected loop's latest run", () => {
-  const start = screen.indexOf("const initialLogOpenedRef");
-  assert.notEqual(start, -1, "the Loop page opens the first log");
+test("the first load and a programmatic loop choice open the selected loop's latest run", () => {
+  const start = screen.indexOf("const loopLogSeenRef");
+  assert.notEqual(start, -1, "the Loop page applies the selected log");
   const end = screen.indexOf("}, [runsLoaded, selectedLoopId, runs, managedActive]);", start);
-  assert.notEqual(end, -1, "the first-load effect closes");
+  assert.notEqual(end, -1, "the selection effect closes");
   const body = screen.slice(start, end);
+  assert.match(body, /loopLogSeenRef\.current === selectedLoopId/);
   assert.match(body, /const latest = runs\.find\(\(r\) => r\.loopId === selectedLoopId\)/);
   assert.match(body, /void openRun\(latest\)/);
 });

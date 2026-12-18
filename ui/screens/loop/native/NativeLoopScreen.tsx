@@ -425,15 +425,23 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
     setRunRecordLoaded(true);
   };
 
-  // On the first load, the selected loop's latest run is the useful log; later runs own the live log.
-  const initialLogOpenedRef = useRef(false);
+  // The selected loop owns the visible log while no run is starting/running; a live run keeps its log.
+  const loopLogSeenRef = useRef<string | null>(null);
   useEffect(() => {
-    if (initialLogOpenedRef.current || !runsLoaded || selectedLoopId === null) return;
-    initialLogOpenedRef.current = true;
+    if (!runsLoaded) return;
+    if (selectedLoopId === null) { loopLogSeenRef.current = null; return; }
+    if (loopLogSeenRef.current === selectedLoopId) return;
+    const first = loopLogSeenRef.current === null;
+    loopLogSeenRef.current = selectedLoopId;
     if (runningRef.current || runningStageRef.current || startingRef.current || startGateRef.current.held || managedActive !== null) return;
+    if (!first) setNotice(null);
     setRunLog([]);
     const latest = runs.find((r) => r.loopId === selectedLoopId);
-    if (latest) void openRun(latest);
+    if (latest) { void openRun(latest); return; }
+    openSeq.current += 1;
+    setSelectedRun(null);
+    setRunRecord(null);
+    setRunRecordLoaded(false);
   }, [runsLoaded, selectedLoopId, runs, managedActive]);
 
   /** Back to the live log. Nothing about the run is discarded; the journal still has it. */
@@ -691,6 +699,10 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
     setPicking(false);
     setSelectedLoopId(l.id);
     setSelectedStageId(l.config.stages[0]?.id ?? null);
+    // Before the index loads, the selection effect applies the log when it arrives. After that, apply it here immediately
+    // (a second click on the same loop must still refresh it, which the effect alone would skip).
+    if (!runsLoaded) return;
+    loopLogSeenRef.current = l.id;
     // The live log and notice belong to the run just left. While a run is starting or running they stay visible; otherwise
     // show this loop's latest run (or the empty log), never the previous loop's result.
     if (runningRef.current || runningStageRef.current || startingRef.current || startGateRef.current.held || managedActive !== null) return;
