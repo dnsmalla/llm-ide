@@ -1,0 +1,14 @@
+{
+  "endpoint": "POST /kb/loop/close-superseded",
+  "status": 200,
+  "description": "The old PR was open on a factory/ branch of the repository and its replacement was open, so it was closed and then commented on. The shape matches closeSuperseded in tests/factory-status.test.mjs (faked provider). Not replayed live: the replay server has no host approval key, so it answers 403.",
+  "request": {
+    "body": {
+      "url": "https://github.com/octo/repo/pull/8",
+      "supersededBy": "https://github.com/octo/repo/pull/9"
+    }
+  },
+  "response": {
+    "closed": true
+  }
+}
