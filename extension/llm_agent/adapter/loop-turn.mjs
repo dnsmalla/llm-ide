@@ -26,12 +26,13 @@ import { resolveCustomProviderDispatch } from '../../providers/providers.mjs';
 import { createChatModel, runToolTurn, CAP_STOP_PREFIX } from '../../providers/adapter/index.mjs';
 import { listConnectionModels } from '../../providers/provider-models.mjs';
 import { getConnection, getSettings } from '../../server/provider-connections.mjs';
-import { readSkillInstructions } from '../skills/index.mjs';
+import { readLoopSkillInstructions } from '../skills/index.mjs';
 import { createProgressGuard } from '../sdk/loop-progress.mjs';
 import { createToolAccounting } from '../sdk/tool-accounting.mjs';
 import { MAX_LOOP_MESSAGE_CHARS } from '../sdk/constants.mjs';
 import { writePathGate } from '../tools/gates.mjs';
 import { isDeniedPath } from '../tools/handlers/repo-files.mjs';
+import { LOOP_DELETE_TOOL, LOOP_MOVE_TOOL, fileOpsAllowed, runFileOp } from '../turn/loop-file-ops.mjs';
 import {
   LOOP_FIND_CODE_TOOL, LOOP_RUN_CHECKS_TOOL, MAX_CHECK_RUNS, CHECK_ANSWER_TIMEOUT_MS,
   MAX_TURNS, loopToolRefusal, graphScopeRoot, loopFindCode, checkResultText, repoRelative, extraRootPath,
@@ -158,11 +159,12 @@ export async function runProviderLoopAgent(
     outputSchema = null, planOnly = false, runChecks = null,
     projectId = null, budget = resolveMaxBudgetUsd, remainingRunUsd = null,
   } = {},
-  { readSkill = readSkillInstructions, db = null, fetchImpl, chatFetch, modelFor, walkDeadlineMs = WALK_DEADLINE_MS } = {},
+  { readSkill = readLoopSkillInstructions, db = null, fetchImpl, chatFetch, modelFor, walkDeadlineMs = WALK_DEADLINE_MS } = {},
 ) {
   if (typeof root !== 'string' || !root) throw new Error('root is required');
   const roots = [root, ...(Array.isArray(extraRoots) ? extraRoots : [])];
   const checksOn = typeof runChecks === 'function' && !readOnly && !planOnly;
+  const fileOpsOn = fileOpsAllowed({ root, skills, readOnly, planOnly, writeScope, denyWrite });
   const { text: skillsText, resolved, unresolved, truncated } = buildLoopSkillsText(skills, userId, readSkill);
   const usage = {
     inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0,
@@ -228,7 +230,7 @@ export async function runProviderLoopAgent(
   let checkRuns = 0;
   let structured = null;
   let structuredError = null;
-  const refusalOpts = { readOnly, writeScope, denyWrite, allowStructuredOutput: outputSchema !== null, allowChecks: checksOn };
+  const refusalOpts = { readOnly, writeScope, denyWrite, allowStructuredOutput: outputSchema !== null, allowChecks: checksOn, allowFileOps: fileOpsOn };
 
   // Every tool call passes here first: the authority re-check, the confinement rule, then the progress guard.
   // A non-null return is the text the model gets instead of running the tool.
@@ -265,6 +267,12 @@ export async function runProviderLoopAgent(
     if (writePathGate(real, roots) === 'blocked') throw new Error(`${abs} is outside the Loop's repository`);
     if (!fs.statSync(real).isFile()) throw new Error(`${abs} is not a file`);
     return real;
+  };
+
+  const fileOp = (name) => (input) => {
+    const text = runFileOp(name, input, root, { changed, created });
+    progress.onWrite();
+    return text;
   };
 
   const tools = {
@@ -398,6 +406,16 @@ export async function runProviderLoopAgent(
         return `Wrote ${displayPath(abs)} (${input.content.length} characters).`;
       },
     },
+    [LOOP_DELETE_TOOL]: {
+      description: 'Delete ONE file of the repository. Only a file git holds, or one you wrote in this step.',
+      parameters: { type: 'object', properties: { file_path: { type: 'string' } }, required: ['file_path'] },
+      run: fileOp(LOOP_DELETE_TOOL),
+    },
+    [LOOP_MOVE_TOOL]: {
+      description: 'Move or rename ONE file of the repository, keeping its content and executable bit. Never overwrites a file.',
+      parameters: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' } }, required: ['from', 'to'] },
+      run: fileOp(LOOP_MOVE_TOOL),
+    },
     [LOOP_FIND_CODE_TOOL]: {
       description: 'Search the project\'s code index and graph for a symbol, file or feature: definition sites with file:line, related code and text hits. Use it before Grep.',
       parameters: {
@@ -439,6 +457,7 @@ export async function runProviderLoopAgent(
   if (!planOnly) {
     mounted.push('Read', 'Glob', 'Grep');
     if (!readOnly) mounted.push('Edit', 'Write');
+    if (fileOpsOn) mounted.push(LOOP_DELETE_TOOL, LOOP_MOVE_TOOL);
     mounted.push(LOOP_FIND_CODE_TOOL);
     if (checksOn) mounted.push(LOOP_RUN_CHECKS_TOOL);
   }
@@ -502,7 +521,7 @@ export async function runProviderLoopAgent(
 
   const system = [
     `You are the LLM-IDE Loop agent, running on ${model} through ${conn.name}.`,
-    headlessSystemAppend(root, roots.slice(1), languageLine, skillsText, checksOn),
+    headlessSystemAppend(root, roots.slice(1), languageLine, skillsText, checksOn, fileOpsOn),
   ].join('\n\n');
   const started = Date.now();
   const callerAborted = () => !!abortController?.signal?.aborted;

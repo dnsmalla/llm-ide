@@ -115,9 +115,9 @@ test("an open issue runs every step, opens its draft MR by itself, and posts one
   assert.equal(w.comments.length, 1, "one comment per run: the summary, which carries the MR");
   const [summary] = w.comments;
   assert.deepEqual({ provider: summary.provider, repo: summary.repo, number: summary.number }, { provider: "gitlab", repo: REPO, number: 2 });
-  assert.match(summary.body, /Factory · run summary\*\* — passed/);
+  assert.match(summary.body, /^### Done: a draft merge request is ready/);
   assert.match(summary.body, /`src\/button\.css`/);
-  assert.match(summary.body, new RegExp(`Merge request: ${MR.replace(/[.]/g, "\\.")}`));
+  assert.match(summary.body, new RegExp(`\\*\\*Next:\\*\\* Review the draft merge request and merge it when it looks right: ${MR.replace(/[.]/g, "\\.")}`));
   assert.equal(w.shipped.length, 1);
   assert.deepEqual({ repo: w.shipped[0].repo, base: w.shipped[0].base, title: w.shipped[0].title }, { repo: REPO, base: "dev", title: "#2 Make buttons more colorful in Smart Input UI" });
   assert.match(w.shipped[0].body, /^Refs #2$/m);
@@ -129,7 +129,7 @@ test("a run whose tests fail opens no MR: it ends stopped, and the issue says so
   const w = world({ failRole: "verify" });
   const { record } = await runIssue(w);
   assert.equal(w.comments.length, 1);
-  assert.match(w.comments[0].body, /run summary\*\* — stopped at its limit, no MR opened/);
+  assert.match(w.comments[0].body, /^### Stopped before finishing/);
   assert.equal(w.shipped.length, 0, "only a passed run opens an MR");
   assert.equal(record.statusCode, "stopped.limit");
 });

@@ -10,7 +10,7 @@ import type { RunInfo } from "#loop-core/worktree-run.ts";
 import type { WorktreeStatus } from "#loop-core/ship-model.ts";
 import { LANE_DONE, LANE_WAITING, stepLane, type CardAction, type CardResult, type CardView, type Lane } from "./board-model.ts";
 import { LANE_DESCRIPTIONS } from "./lane-descriptions.ts";
-import { decodeRunRecordFacts, type ShipStatus } from "./columns.ts";
+import { decodeRunRecordFacts, NOTE, type ShipStatus } from "./columns.ts";
 import { plural } from "../../kit/src/format.ts";
 
 export type BoardRunLoop = Pick<LoopDefinition, "id" | "config" | "inputPath">;
@@ -301,7 +301,7 @@ export function taskRunRefusal(loop: Pick<LoopDefinition, "defaultKey" | "config
  * - `mrClosed`: closed without merging: the person ends the card with Done.
  * - `noMr`: the run opened no MR (the setting is off, a blocked ship, or a check-only loop): Done ends the card.
  */
-export type DoneState = { kind: "mrOpen"; url: string; statusError?: true } | { kind: "mrMerged" } | { kind: "mrClosed" } | { kind: "noMr" };
+export type DoneState = { kind: "mrOpen"; url: string; statusError?: true; conflict?: true } | { kind: "mrMerged" } | { kind: "mrClosed" } | { kind: "noMr" };
 
 export function doneState(
   run: Pick<LoopRunIndexEntry, "statusCode">,
@@ -317,6 +317,8 @@ export function doneState(
   if (shipStatus) {
     if (shipStatus.state === "merged") return { kind: "mrMerged" };
     if (shipStatus.state === "closed") return { kind: "mrClosed" };
+    // Another MR merging first can turn this one into a conflict at any later poll, even after it already looked done.
+    if (shipStatus.mergeable === "no") return { kind: "mrOpen", url, conflict: true };
   }
   return { kind: "mrOpen", url };
 }
@@ -326,7 +328,9 @@ function doneCardView(done: DoneState | null, checkOnly: boolean, hasWorktree: b
   switch (done.kind) {
     case "mrOpen": return done.statusError
       ? { actions: ["done", "openRequest", "openLog"], note: "Its MR status could not be read; Done clears this card and keeps the branch.", request: { label: "MR status unknown" } }
-      : { actions: ["openRequest", "openLog"], note: null, request: { label: "MR open — shown until merged" } };
+      : done.conflict
+        ? { actions: ["openRequest", "openLog"], note: "Another change merged first and this MR can no longer merge as is.", request: { label: NOTE.conflict } }
+        : { actions: ["openRequest", "openLog"], note: null, request: { label: "MR open — shown until merged" } };
     case "mrMerged": return { actions: ["openLog"], note: null, request: null };
     case "mrClosed": return { actions: ["done", "openLog", "discard"], note: "Its MR was closed without merging.", request: null };
     // A check-only run made before they moved to the project folder may still have its worktree: Discard removes it.

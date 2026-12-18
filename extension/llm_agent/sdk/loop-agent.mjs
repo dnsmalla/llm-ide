@@ -11,7 +11,9 @@
 // CONFINED.
 //   - File tools only — Read, Glob, Grep, Edit, Write — rooted at the run's
 //     git root (the worktree when one is in use), plus ONE read-only code
-//     search (mcp__llmide__find-code) from an in-process server. No shell, no
+//     search (mcp__llmide__find-code) from an in-process server, and for the
+//     Factory's Implement step delete-file / move-file in the run's own
+//     worktree (turn/loop-file-ops.mjs, owner decision 2026-12-17). No shell, no
 //     network, no subagents, no other MCP server (strictMcpConfig), no
 //     plugins, no operator settings.
 //   - Nothing ever waits for a human: a tool call the confinement refuses is
@@ -42,7 +44,7 @@ import {
   AGENT_SDK_PROVIDER, resolveAgentEngineAuth, agentEngineHomeFor, agentEngineEnv, normalizeModelUsage,
   resolveMaxBudgetUsd, usageOnly,
 } from './engine.mjs';
-import { readSkillInstructions } from '../skills/index.mjs';
+import { readLoopSkillInstructions } from '../skills/index.mjs';
 import { buildLoopSkillsText } from '../../core/prompt-framing.mjs';
 import { neutralizePromptFences } from '../../core/utils.mjs';
 import { resolveLanguage } from '../../providers/runtime.mjs';
@@ -65,6 +67,7 @@ export {
 } from '../turn/loop-tools.mjs';
 // Root validation is shared with the provider Loop step and must not load the SDK.
 export { MAX_LOOP_EXTRA_ROOTS, validateLoopExtraRoots, validateLoopRepoRoot } from '../turn/loop-roots.mjs';
+import { LOOP_DELETE_TOOL, LOOP_MOVE_TOOL, fileOpsAllowed, runFileOp } from '../turn/loop-file-ops.mjs';
 export { patternTargetsSecret, LOOP_GREP_SECRET_EXCLUSIONS } from './read-confine.mjs';
 
 // The only built-ins a Loop run may see. Everything else — Bash, WebFetch,
@@ -122,12 +125,26 @@ function runChecksTool(runChecks) {
   );
 }
 
-function loopCodeSearchServer(userId, roots, runChecks = null) {
+function fileOpTools(run) {
+  const answer = (name) => async (args) => {
+    try { return { content: [{ type: 'text', text: run(name, args) }] }; }
+    catch (e) { return { content: [{ type: 'text', text: `Error: ${e?.message || e}` }], isError: true }; }
+  };
+  return [
+    tool('delete-file', 'Delete ONE file of the repository. Only a file git holds, or one you wrote in this step.',
+      { file_path: z.string().describe('Path relative to the repository root.') }, answer(LOOP_DELETE_TOOL), { alwaysLoad: true }),
+    tool('move-file', 'Move or rename ONE file of the repository, keeping its content and executable bit. Never overwrites a file.',
+      { from: z.string().describe('Path relative to the repository root.'), to: z.string().describe('New path, relative to the repository root. It must not exist yet.') },
+      answer(LOOP_MOVE_TOOL), { alwaysLoad: true }),
+  ];
+}
+
+function loopCodeSearchServer(userId, roots, runChecks = null, fileOp = null) {
   const scopeRoot = graphScopeRoot(roots[0]);
   return createSdkMcpServer({
     name: 'llmide',
     version: '0.2.0',
-    tools: [...(runChecks ? [runChecksTool(runChecks)] : []), tool(
+    tools: [...(runChecks ? [runChecksTool(runChecks)] : []), ...(fileOp ? fileOpTools(fileOp) : []), tool(
       'find-code',
       'Search the project\'s code index and graph for a symbol, file, or feature — returns definition sites '
         + 'with file:line, related code (callers, callees, importers), and full-text hits. Use this before any Grep.',
@@ -231,13 +248,14 @@ export async function runLoopAgent(
     projectId = null, budget = resolveMaxBudgetUsd, remainingRunUsd = null, outputSchema = null, planOnly = false,
     runChecks = null,
   } = {},
-  { readSkill = readSkillInstructions } = {},
+  { readSkill = readLoopSkillInstructions } = {},
 ) {
   if (typeof root !== 'string' || !root) throw new Error('root is required');
   // `extraRoots` must already be validated (validateLoopExtraRoots).
   const roots = [root, ...(Array.isArray(extraRoots) ? extraRoots : [])];
   // In-step checks only for a step that may write: a read-only or planning step has nothing to check.
   const checksOn = typeof runChecks === 'function' && !readOnly && !planOnly;
+  const fileOpsOn = fileOpsAllowed({ root, skills, readOnly, planOnly, writeScope, denyWrite });
   const { text: skillsText, resolved, unresolved, truncated } = buildLoopSkillsText(skills, userId, readSkill);
   const usage = {
     inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0,
@@ -307,8 +325,16 @@ export async function runLoopAgent(
     stepAc.abort();
   };
 
+  const fileOp = (name, args) => {
+    // The hooks judged this call already; a delete must not depend on them alone.
+    const reason = loopToolRefusal(name, args, roots, { readOnly, writeScope, denyWrite, allowFileOps: fileOpsOn });
+    if (reason) throw new Error(reason);
+    const text = runFileOp(name, args, root, { changed, created });
+    progress.onWrite();
+    return text;
+  };
   const preToolUse = async (input) => {
-    const reason = loopToolRefusal(input?.tool_name, input?.tool_input, roots, { readOnly, writeScope, denyWrite, allowStructuredOutput: outputSchema !== null, allowChecks: checksOn });
+    const reason = loopToolRefusal(input?.tool_name, input?.tool_input, roots, { readOnly, writeScope, denyWrite, allowStructuredOutput: outputSchema !== null, allowChecks: checksOn, allowFileOps: fileOpsOn });
     // Refused calls never count as repeats (only on the error streak).
     const verdict = reason ? { action: 'ok' } : progress.onCall(input?.tool_name, input?.tool_input);
     if (verdict.action !== 'ok') {
@@ -367,7 +393,7 @@ export async function runLoopAgent(
       try { stepAc.abort(); } catch { /* already stopping */ }
       return { behavior: 'deny', message: current.message || 'Your team or project access changed; this run was stopped.' };
     }
-    const reason = loopToolRefusal(toolName, input, roots, { readOnly, writeScope, denyWrite, allowStructuredOutput: outputSchema !== null, allowChecks: checksOn });
+    const reason = loopToolRefusal(toolName, input, roots, { readOnly, writeScope, denyWrite, allowStructuredOutput: outputSchema !== null, allowChecks: checksOn, allowFileOps: fileOpsOn });
     if (reason) {
       refuse(toolName, reason);
       return { behavior: 'deny', message: reason };
@@ -397,7 +423,7 @@ export async function runLoopAgent(
     // No operator settings, no user MCP, no plugins, no claude.ai connectors —
     // only the in-process, read-only code-search server.
     settingSources: [],
-    mcpServers: planOnly ? {} : { llmide: loopCodeSearchServer(userId, roots, checksOn ? runChecks : null) },
+    mcpServers: planOnly ? {} : { llmide: loopCodeSearchServer(userId, roots, checksOn ? runChecks : null, fileOpsOn ? fileOp : null) },
     // ONLY the server above: settingSources [] alone does not drop .mcp.json /
     // user-scope / plugin servers, and `mcp__*` can no longer be denied
     // wholesale (it would hide find-code too).
@@ -419,7 +445,7 @@ export async function runLoopAgent(
       PostToolUse: [{ matcher: 'Edit|Write', hooks: [postToolUse] }],
     }),
     systemPrompt: loopSystemPrompt({
-      root, model, append: headlessSystemAppend(root, roots.slice(1), languageLine, skillsText, checksOn),
+      root, model, append: headlessSystemAppend(root, roots.slice(1), languageLine, skillsText, checksOn, fileOpsOn),
     }),
     maxTurns: MAX_TURNS,
     ...(maxBudgetUsd != null ? { maxBudgetUsd } : {}),

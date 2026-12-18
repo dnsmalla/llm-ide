@@ -607,12 +607,15 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //          Indexed notes are kept. No route is added.
 //   v188 — additive: GET /auth/me/llm-sources also answers `missingRequired` (ids of the Central Skills the app needs that
 //          are nowhere on the core's computer). The desktop checks it on open. No route is added.
-//   v189 — POST /kb/loop/merge { url, sha, projectId? }: the Controller's merge of a github.com PR or gitlab.com MR whose
+//   v189 — additive: each POST /kb/loop/ship-status ShipStatus gains `mergeable: 'yes' | 'no' | 'unknown'`, read from the
+//          PR/MR the status already fetches (no extra request); a closed or merged PR/MR, one the provider has not
+//          computed yet, or a GitLab MR that only needs a rebase is 'unknown', never 'no'. No route is added.
+//   v190 — POST /kb/loop/merge { url, sha, projectId? }: the Controller's merge of a github.com PR or gitlab.com MR whose
 //          repository is on the Issues board, at the head commit `sha` a person approved. Desktop only (host proof); 200
 //          { merged: true }, or 400 VALIDATION_FAILED / NOT_OPEN / DRAFT, 403 REPO_NOT_ALLOWED, 409 HEAD_CHANGED /
 //          NOT_MERGEABLE, 502. { url, preview: true } reads the MR and merges nothing: 200 { open, draft, head, title, source,
 //          target } (the facts the approval shows). Part of the auto_tasks feature.
-const SERVER_API_VERSION = 189;
+const SERVER_API_VERSION = 190;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
 const ALL_ENDPOINTS = [

@@ -9,6 +9,8 @@ applies_to: docs, extension
 
 Wire the pinned [dnsmalla/agent-kit](https://github.com/dnsmalla/agent-kit) kit so Claude Code, Cursor, Codex, `.agents`, and Gemini all see the same SKILL.md catalogue — with no vendored copies in this repo.
 
+The Loop's own skills (`family: loop` in the kit's `registry.yaml`, with `tools: []`) are not linked into these folders: LLM-IDE reads them straight from the kit. Installing again removes old links to them.
+
 ## Background
 
 | Family | Where it lives | How llm-ide consumes it |

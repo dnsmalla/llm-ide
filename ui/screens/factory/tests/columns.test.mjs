@@ -6,7 +6,7 @@ const URL7 = "https://github.com/acme/web/pull/7";
 const facts = (over = {}) => ({ live: null, lastRecord: null, worktreeExists: false, ship: null, shipStatusError: false, lastKnownColumn: null, ...over });
 const record = (over = {}) => ({ runId: "r1", mode: "full", statusCode: "success", needsDecision: null, ship: null, endedAt: "2026-11-09T10:00:00.000Z", ...over });
 const liveRun = (state) => ({ runId: "r1", itemKey: "issue:x1", projectRoot: "/p", mode: "full", state, startedAt: "2026-11-09T09:00:00.000Z", log: [] });
-const shipStatus = (over = {}) => ({ url: URL7, state: "open", ci: "success", ciSummary: null, comments: [], ...over });
+const shipStatus = (over = {}) => ({ url: URL7, state: "open", ci: "success", ciSummary: null, mergeable: "yes", comments: [], ...over });
 const shipped = record({ ship: { provider: "github", url: URL7 } });
 const comment = { author: "rev", body: "nit", at: "2026-11-09T11:00:00Z" };
 
@@ -65,6 +65,14 @@ test("Shipped: the PR/MR is open", () => {
 test("merged maps to done; closed unmerged maps to needsYou", () => {
   assert.deepEqual(columnFor(facts({ lastRecord: shipped, ship: shipStatus({ state: "merged", ci: "failed" }) })), { column: "done", note: null });
   assert.deepEqual(columnFor(facts({ lastRecord: shipped, ship: shipStatus({ state: "closed" }) })), { column: "needsYou", note: NOTE.closedUnmerged });
+});
+
+test("Merge conflict: wins over everything else, including a card that otherwise looks shipped", () => {
+  assert.deepEqual(columnFor(facts({ lastRecord: shipped, ship: shipStatus({ mergeable: "no" }) })), { column: "needsYou", note: NOTE.conflict });
+  // Another MR merging later can turn a clean one into a conflict at any later poll; the card must leave Shipped then.
+  assert.deepEqual(columnFor(facts({ lastRecord: shipped, ship: shipStatus({ mergeable: "no", ci: "failed", comments: [comment] }) })), { column: "needsYou", note: NOTE.conflict });
+  // "unknown" (not yet computed, or the field is missing) must never be treated as a conflict.
+  assert.deepEqual(columnFor(facts({ lastRecord: shipped, ship: shipStatus({ mergeable: "unknown" }) })), { column: "shipped", note: null });
 });
 
 test("interrupted worktree maps to needsYou with Interrupted note", () => {
@@ -148,6 +156,13 @@ test("a run that could not open its MR says why: a passed one keeps Ship, any ot
   const failed = decodeRunRecordFacts(raw("failed"));
   assert.deepEqual(columnFor({ live: null, lastRecord: failed, worktreeExists: true, ship: null, shipStatusError: false, lastKnownColumn: null }), { column: "needsYou", note: "Not shipped" });
   assert.equal(decodeRunRecordFacts({ statusCode: "success", worktree: { runId: "r1" }, autoShip: { blocked: 7 } }).autoShipBlocked, null);
+});
+
+test("a run that passed needing no change is done, with no Ship button, and the flag survives decoding", () => {
+  const rec = decodeRunRecordFacts({ statusCode: "success", worktree: { runId: "r1" }, noChange: true, statusSummary: "No change needed: no UI here" });
+  assert.equal(rec.noChange, true);
+  assert.deepEqual(columnFor({ live: null, lastRecord: rec, worktreeExists: true, ship: null, shipStatusError: false, lastKnownColumn: null }), { column: "done", note: "No change needed" });
+  assert.equal("noChange" in decodeRunRecordFacts({ statusCode: "success", worktree: { runId: "r1" }, noChange: "yes" }), false);
 });
 
 test("decodeRunRecordFacts counts step review verdicts and ignores malformed entries", () => {

@@ -49,6 +49,19 @@ test('every required skill is in the kit the app ships, so the popup can always 
   assert.deepEqual(REQUIRED_SKILLS.filter((id) => !fs.existsSync(path.join(KIT, id, 'SKILL.md'))), []);
 });
 
+test('the kit files every Loop skill under family loop, and only those', { skip: !fs.existsSync(path.join(KIT, 'registry.yaml')) && '.skills is not checked out' }, () => {
+  // Shared with chat: the Loop reads their LOOP.md, chat their SKILL.md, so they keep their own family.
+  const SHARED = new Set(['skills/test-driven-development', 'skills/writing-plans']);
+  // Not Loop steps: a status meeting, the Controller's talk, chat's planning pipeline.
+  const ELSEWHERE = /^skills\/(meeting-|controller-|brainstorming$|grilling$|executing-plans$|subagent-driven-development$)/;
+  const reg = fs.readFileSync(path.join(KIT, 'registry.yaml'), 'utf8');
+  const family = new Map([...reg.matchAll(/- id: (\S+)\n(?:\s+(?!- id:)\S.*\n)*?\s+family: (\S+)/g)].map((m) => [`skills/${m[1]}`, m[2]]));
+  const loop = REQUIRED_SKILLS.filter((id) => !SHARED.has(id) && !ELSEWHERE.test(id));
+  assert.deepEqual(loop.filter((id) => family.get(id) !== 'loop'), []);
+  const extra = [...family].filter(([id, f]) => f === 'loop' && !loop.includes(id) && id !== 'skills/loop-authoring').map(([id]) => id);
+  assert.deepEqual(extra, [], 'a loop-family skill no Loop step names');
+});
+
 test('a stale clone is backed up by the shipped kit; its own copy of a skill still wins', () => {
   const bundled = kit('shipped', [...REQUIRED_SKILLS, 'skills/not-required']);
   const { skills } = fresh(() => listSkillLibrary('u1', { bundled }));

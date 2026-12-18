@@ -6617,6 +6617,8 @@ export type PostKbLoopShipStatusResponse200 = {
     state?: "open" | "merged" | "closed";
     ci?: "none" | "pending" | "success" | "failed";
     ciSummary?: string | null;
+    /** Whether the provider says this can merge without conflicts; unknown while closed/merged or not yet computed */
+    mergeable?: "yes" | "no" | "unknown";
     /** The MR's first 100 commits, oldest first (GitLab's newest-first list is reversed); absent when the commit list could not be read */
     commits?: {
       sha: string;

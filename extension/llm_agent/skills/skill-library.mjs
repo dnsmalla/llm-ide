@@ -10,8 +10,8 @@
 // but READ-ONLY and network-free: if no local clone exists we return an empty
 // catalog rather than cloning. All I/O is best-effort and never throws.
 
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { REQUIRED_SKILLS } from '../../core/required-skills.mjs';
 import { bundledSkillsRepo } from '../../core/skills-repo.mjs';
 // Repo location resolution ($SKILLS_REPO → <repo>/.skills → ~/skills → …)
@@ -164,6 +164,29 @@ export function readSkillInstructions(id, userId, { maxChars = MAX_SKILL_CHARS, 
   } catch {
     return null;
   }
+}
+
+/**
+ * readSkillInstructions for a headless Loop step. A skill written for a person at a chat (it asks, commits, runs a shell)
+ * may hold a short LOOP.md beside its SKILL.md for this case; without one its SKILL.md is used. The frontmatter only
+ * serves the catalog, so it is left out: the text is re-read on every call of the step.
+ */
+export function readLoopSkillInstructions(id, userId, opts = {}) {
+  const skill = readSkillInstructions(id, userId, opts);
+  if (!skill) return null;
+  let { content, truncated } = skill;
+  const entry = listSkillLibrary(userId, { gate: opts.gate }).skills.find((s) => s.id === id);
+  try {
+    // A plain file in the skill's own folder only, as for SKILL.md: a link could hand any readable file to the model.
+    const loop = join(dirname(entry.path), 'LOOP.md');
+    if (lstatSync(loop).isFile() && realpathSync(dirname(loop)) === realpathSync(dirname(entry.path))) {
+      const raw = readFileSync(loop, 'utf8');
+      const cap = Number.isFinite(opts.maxChars) && opts.maxChars > 0 ? Math.min(opts.maxChars, MAX_PIPELINE_SKILL_CHARS) : MAX_SKILL_CHARS;
+      if (raw.trim() !== '') { content = raw.slice(0, cap); truncated = raw.length > cap; }
+    }
+  } catch { /* no Loop version */ }
+  // The same closing line the catalog's frontmatter reader accepts.
+  return { ...skill, content: content.replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n+|$)/, ''), truncated };
 }
 
 // Test hook — drop the cache so a test can point at a different repo via env.

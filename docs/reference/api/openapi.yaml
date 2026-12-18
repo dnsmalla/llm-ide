@@ -9,7 +9,7 @@ info:
   description: "Multi-user, self-hostable backend for the LLM-IDE conversation-driven\nproject system.  Every state-mutating endpoint requires a JWT access\ntoken; data is scoped per user (tenant) at the SQL layer.\n"
   license:
     name: "MIT"
-  x-api-version: 188
+  x-api-version: 190
 servers:
   - url: "https://{host}"
     variables:
@@ -12864,6 +12864,13 @@ paths:
                           type:
                             - "string"
                             - "null"
+                        mergeable:
+                          type: "string"
+                          enum:
+                            - "yes"
+                            - "no"
+                            - "unknown"
+                          description: "Whether the provider says this can merge without conflicts; unknown while closed/merged or not yet computed"
                         commits:
                           type: "array"
                           description: "The MR's first 100 commits, oldest first (GitLab's newest-first list is reversed); absent when the commit list could not be read"
