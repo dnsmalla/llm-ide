@@ -130,7 +130,7 @@ if [ "$loopkit_pin_changed" -eq 1 ]; then
 fi
 
 if [ "$regression_changed" -eq 1 ]; then
-    # Each pushed commit is judged against its own pin; no pushed commit (not reached) falls back to HEAD.
+    # Each pushed commit is judged against its own pin (HEAD when the push lists none, as in a delete-only push).
     for sha in ${push_shas:-HEAD}; do
         if ! kit_matches_pin graph-kit "$sha" || ! kit_matches_pin loop-kit "$sha"; then
             echo "pre-push: submodule and pin differ; push aborted. Bypass with: git push --no-verify" >&2
