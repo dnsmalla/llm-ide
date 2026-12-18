@@ -28,7 +28,7 @@ const SET_ASIDE = 'Your own edits in the Central Skills folder were set aside, n
   + 'To bring them back, run "git stash pop" in that folder.';
 
 test('an update whose result carries warnings writes exactly one row for that user', () => {
-  noteUpdateWarnings('user-a', { ok: true, warnings: [SET_ASIDE] });
+  noteUpdateWarnings('user-a', { ok: true, warnings: [SET_ASIDE] }, SET_ASIDE);
   const rows = listActivity('user-a', { limit: 50 }).filter((a) => a.kind === 'skills_edits_set_aside');
   assert.equal(rows.length, 1);
   assert.equal(rows[0].title, 'Your edits in Central Skills were set aside');
@@ -36,8 +36,21 @@ test('an update whose result carries warnings writes exactly one row for that us
   assert.equal(listActivity('user-b', { limit: 50 }).length, 0, 'no row for another user');
 });
 
+test('a script failure warning alone writes no row', () => {
+  noteUpdateWarnings('user-d', { ok: true, warnings: ['sync-skills.sh failed: boom'] }, SET_ASIDE);
+  assert.equal(listActivity('user-d', { limit: 50 }).length, 0);
+});
+
+test('set-aside plus another warning writes one row that holds only the fixed sentence', () => {
+  noteUpdateWarnings('user-e', { ok: true, warnings: ['sync-skills.sh failed: boom', SET_ASIDE] }, SET_ASIDE);
+  const rows = listActivity('user-e', { limit: 50 }).filter((a) => a.kind === 'skills_edits_set_aside');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].detail.warnings, SET_ASIDE);
+  assert.doesNotMatch(JSON.stringify(rows[0]), /boom/);
+});
+
 test('an update without warnings writes no row', () => {
-  noteUpdateWarnings('user-c', { ok: true });
-  noteUpdateWarnings('user-c', { ok: true, warnings: [] });
+  noteUpdateWarnings('user-c', { ok: true }, SET_ASIDE);
+  noteUpdateWarnings('user-c', { ok: true, warnings: [] }, SET_ASIDE);
   assert.equal(listActivity('user-c', { limit: 50 }).length, 0);
 });

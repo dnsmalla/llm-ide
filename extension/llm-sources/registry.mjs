@@ -816,6 +816,9 @@ async function syncCheckoutAfterKitUpdate(kitDir) {
   }
 }
 
+// The one warning that says the user's edits were set aside; the bell row keys on it, not on other warnings.
+export const EDITS_SET_ASIDE_WARNING = 'Your own edits in the Central Skills folder were set aside, not deleted. To bring them back, run "git stash pop" in that folder.';
+
 /**
  * Pull a source to its latest upstream and repair what depends on it.
  *
@@ -886,7 +889,7 @@ async function updateSourceOnce(id) {
           if (aside) await _runGit('git', ['stash', 'pop', '--index', '--quiet'], { cwd: loc, env: GIT_ENV(), timeout: 60_000 }).catch(() => undefined);
           throw err;
         }
-        if (aside) warnings.push('Your own edits in the Central Skills folder were set aside, not deleted. To bring them back, run "git stash pop" in that folder.');
+        if (aside) warnings.push(EDITS_SET_ASIDE_WARNING);
       } else {
         const ref = src.ref || 'main';
         if (!isValidRef(ref)) return { error: 'invalid ref', status: 400 };

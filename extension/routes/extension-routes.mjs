@@ -127,14 +127,14 @@ export function isExtensionRoute(url) {
  * A source update that set the user's edits aside says so in the bell too: the desktop
  * auto-update call on app open shows that warning once, then it is gone.
  */
-export function noteUpdateWarnings(userId, result) {
-  if (!Array.isArray(result?.warnings) || result.warnings.length === 0) return;
+export function noteUpdateWarnings(userId, result, setAsideWarning) {
+  if (!Array.isArray(result?.warnings) || !result.warnings.includes(setAsideWarning)) return;
   try {
     recordActivity({
       userId,
       kind: 'skills_edits_set_aside',
       title: 'Your edits in Central Skills were set aside',
-      detail: { warnings: result.warnings.join('\n') },
+      detail: { warnings: setAsideWarning },
     });
   } catch { /* the update already succeeded; a missing notice must not fail it */ }
 }
@@ -772,14 +772,14 @@ export async function handleExtensionRoute(req, res, { db, logger, requestId }) 
     if (!body || typeof body.id !== 'string' || !/^[a-z][a-z0-9-]{1,40}$/.test(body.id)) {
       send(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'Invalid source id' } }); return;
     }
-    const { updateSource } = await import('../llm-sources/registry.mjs');
+    const { updateSource, EDITS_SET_ASIDE_WARNING } = await import('../llm-sources/registry.mjs');
     const result = await updateSource(body.id);
     if (result.error) {
       send(res, result.status || 400, { error: { code: result.code || 'UPDATE_FAILED', message: result.error } }); return;
     }
     const { _resetSkillLibraryCache } = await import('../llm_agent/skills/skill-library.mjs');
     _resetSkillLibraryCache();
-    noteUpdateWarnings(req.user.id, result);
+    noteUpdateWarnings(req.user.id, result, EDITS_SET_ASIDE_WARNING);
     safeAudit(db, { userId: req.user.id, requestId, ip, userAgent: ua,
       action: 'llm-source.update', resource: body.id, outcome: 'success' });
     send(res, 200, result);
