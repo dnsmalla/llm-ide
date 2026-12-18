@@ -255,9 +255,9 @@ function agentChatFor(projectRoot: string): AgentChat {
 const mergeApprovals = createMergeApprovals({
   setTimeout: (fn, ms) => window.setTimeout(fn, ms),
   clearTimeout: (id) => window.clearTimeout(id),
-  // A desktop notification (Approvals category; the host skips it while the Task screen is in front). The key is the
-  // MR, so one approval notifies once; the host builds every word from its fixed table.
-  onAsk: (facts) => { void notifyUser("approval_merge", { key: facts.url }); },
+  // A desktop notification (Approvals category; the host skips it while the Task screen is in front). The store's key
+  // is new per approval and valid for the host; the host builds every word from its fixed table.
+  onAsk: (_facts, key) => { void notifyUser("approval_merge", { key }); },
 });
 
 /** The facts a running merge step is waiting for the person to approve, or null. */

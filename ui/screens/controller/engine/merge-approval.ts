@@ -41,10 +41,17 @@ export interface MergeApprovals {
 export function createMergeApprovals(d: {
   setTimeout(fn: () => void, ms: number): number;
   clearTimeout(id: number): void;
-  /** Told once per new approval (the desktop notification); never for an answer, an expiry or a stop. */
-  onAsk?(facts: MergeFacts): void;
+  /**
+   * Told once per new approval (the desktop notification); never for an answer, an expiry or a stop. `key` is new for
+   * every approval and fits the host's notification-key rule (notify.rs valid_key: 1-64 chars of [A-Za-z0-9-_.:]): an
+   * invalid key refuses the whole notification, and a repeated one is silenced by the host's de-dup.
+   */
+  onAsk?(facts: MergeFacts, key: string): void;
+  /** The clock for the key, so a reloaded window never reuses a key the host already saw. */
+  now?(): number;
 }): MergeApprovals {
   let current: Pending | null = null;
+  let asks = 0;
   const listeners = new Set<() => void>();
   const publish = (): void => { for (const listener of [...listeners]) listener(); };
 
@@ -67,7 +74,8 @@ export function createMergeApprovals(d: {
       signal.addEventListener("abort", onAbort);
       current = pending;
       publish();
-      try { d.onAsk?.(facts); } catch { /* a notification must never change the approval */ }
+      asks += 1;
+      try { d.onAsk?.(facts, `merge-${(d.now?.() ?? Date.now()).toString(36)}-${asks}`); } catch { /* a notification must never change the approval */ }
     });
   };
 

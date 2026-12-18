@@ -90,7 +90,26 @@ test("onAsk hears each new approval once, with its facts, and never an answer or
   a.answer("merge");
   await first;
   const second = a.approval.ask(FACTS, new AbortController().signal);
+  assert.equal(asked.length, 2);
   t.fire(1);
   await second;
-  assert.equal(asked.length, 2);
+  assert.equal(asked.length, 2, "an expiry is not a new approval");
+});
+
+test("each approval's notification key is one the host accepts, and a new one every time, also for the same MR", async () => {
+  const t = fakeTimers();
+  const keys = [];
+  let clock = 1_766_000_000_000;
+  const a = createMergeApprovals({ ...t, now: () => clock, onAsk: (_facts, key) => keys.push(key) });
+  for (let i = 0; i < 3; i++) {
+    const p = a.approval.ask(FACTS, new AbortController().signal);
+    a.answer("decline");
+    await p;
+  }
+  // desktop/src-tauri/src/notify.rs valid_key: 1-64 chars of [A-Za-z0-9-_.:]; an invalid key refuses the whole notification.
+  for (const k of keys) assert.match(k, /^[A-Za-z0-9_.:-]{1,64}$/, k);
+  assert.equal(new Set(keys).size, 3, "the host's de-dup would silence a repeated key");
+  const reloaded = createMergeApprovals({ ...t, now: () => clock + 1, onAsk: (_facts, key) => keys.push(key) });
+  reloaded.approval.ask(FACTS, new AbortController().signal);
+  assert.equal(new Set(keys).size, 4, "a reloaded window does not reuse a key the host already saw");
 });
