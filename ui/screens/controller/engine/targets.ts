@@ -199,7 +199,8 @@ function waitFor(d: TargetDeps, signal: AbortSignal, start: () => Promise<StartR
     }
     const { run } = end;
     settle({
-      ok: run.statusCode === "success",
+      // A Factory run Plan ended with nothing to do answered its issue: that is a finished step, not a failure.
+      ok: run.statusCode === "success" || run.statusCode === "no_change",
       note: run.statusCode === "awaiting_review" ? HELD : run.statusSummary,
       runId: ownId,
       costUsd: run.costUsd,

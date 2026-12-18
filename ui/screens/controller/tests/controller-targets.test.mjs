@@ -104,6 +104,14 @@ test("a run that did not pass fails the step", async () => {
   }
 });
 
+test("no-change: a run Plan ended with nothing to do passes the step and carries its summary", async () => {
+  const w = world();
+  const p = w.start({ kind: "loop", loopId: "test" }, new AbortController().signal);
+  await tick();
+  w.finish("r1", { statusCode: "no_change", statusSummary: "nothing to do: Already fixed.", costUsd: 0.1 });
+  assert.deepEqual(await p, { ok: true, note: "nothing to do: Already fixed.", runId: "r1", costUsd: 0.1 });
+});
+
 test("a held run says a person has to look at it", async () => {
   const w = world();
   const p = w.start({ kind: "loop", loopId: "test" }, new AbortController().signal);

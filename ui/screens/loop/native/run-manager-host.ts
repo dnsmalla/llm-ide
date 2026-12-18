@@ -18,7 +18,7 @@ import { factoryRole, repoForIssue } from "./factory.ts";
 import { autoShipKind, decodeWorktreeDiff } from "./ship-model.ts";
 import { setRunRecordAutoShip, setRunRecordShip } from "./history.ts";
 import { issueTarget, issueTrail, runSummaryBody, type IssueTrail, type TrailDeps } from "./issue-trail.ts";
-import { closeNoChangeIssue } from "./no-change.ts";
+import { NO_CHANGE_STATUS, closeNoChangeIssue } from "./no-change.ts";
 import { autoShipRun } from "../../factory/auto-ship.ts";
 import { readReworkCounts, watchMrsOnce, writeReworkCounts } from "../../factory/mr-watch.ts";
 import { autoResumeOnce, readAutoResumed, writeAutoResumed } from "../../factory/auto-resume.ts";
@@ -180,7 +180,8 @@ export function installRunManagerHost(): void {
       noteRunFinished(info.runId, info.statusCode, info.statusSummary);
       // The run summary is the trail's last comment; the trail is then dropped.
       const trail = trailFor(info.runId, info.item);
-      trail?.post(async () => runSummaryBody({
+      // A nothing-to-do run's one comment is Plan's finding (closeNoChange posts it); a summary on top would say it twice.
+      if (info.statusCode !== NO_CHANGE_STATUS) trail?.post(async () => runSummaryBody({
         process: "Factory", runId: info.runId, statusCode: info.statusCode, statusSummary: info.statusSummary, steps: info.steps,
         changedFiles: await invokeHost<unknown>("loop_worktree_diff", { runId: info.runId }).then((raw) => decodeWorktreeDiff(raw).files, () => null),
         durationSeconds: info.durationSeconds, costUsd: info.costUsd,
