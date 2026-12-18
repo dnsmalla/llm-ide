@@ -1,7 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_AGENTS, MAX_AGENTS, removeAgent } from "../../meeting/agents.ts";
-import { MAX_OFFICE_AGENTS, OFFICE_DESKS, officeDesks, officeHistory, selectedDesk } from "../office-model.ts";
+import {
+  MAX_OFFICE_AGENTS,
+  OFFICE_DESKS,
+  OFFICE_SEAT_ORBIT,
+  OFFICE_TABLE,
+  officeDashboardSummary,
+  officeDesks,
+  officeHistory,
+  officeProjectName,
+  officeSceneTheme,
+  selectedDesk,
+} from "../office-model.ts";
 
 test("the office always has eight desks and one agent per roster entry", () => {
   assert.equal(OFFICE_DESKS.length, 8);
@@ -17,6 +28,75 @@ test("selecting an agent follows roster removals", () => {
   assert.equal(selectedDesk(withoutDocs, "docs"), null);
   assert.equal(selectedDesk(withoutDocs, "code")?.agent?.name, "Code agent");
   assert.equal(officeDesks(withoutDocs)[0].agent?.name, "Code agent");
+});
+
+test("the eight workstations sit on the oval orbit around the command table and face its centre", () => {
+  assert.equal(OFFICE_DESKS.length, MAX_OFFICE_AGENTS);
+  for (const [index, seat] of OFFICE_DESKS.entries()) {
+    assert.equal(seat.index, index);
+    const dx = seat.x - OFFICE_TABLE.x;
+    const dz = seat.z - OFFICE_TABLE.z;
+    const onOrbit = (dx / OFFICE_SEAT_ORBIT.radiusX) ** 2 + (dz / OFFICE_SEAT_ORBIT.radiusZ) ** 2;
+    assert.ok(Math.abs(onOrbit - 1) < 1e-9, `seat ${index} is on the oval orbit`);
+    const outsideTable = (dx / OFFICE_TABLE.radiusX) ** 2 + (dz / OFFICE_TABLE.radiusZ) ** 2;
+    assert.ok(outsideTable > 1, `seat ${index} is outside the table`);
+    // Local +z after rotation.y is (sin(rotation), cos(rotation)); it must point at the table centre.
+    const length = Math.hypot(dx, dz);
+    const towardX = (OFFICE_TABLE.x - seat.x) / length;
+    const towardZ = (OFFICE_TABLE.z - seat.z) / length;
+    assert.ok(Math.abs(Math.sin(seat.rotation) - towardX) < 1e-9, `seat ${index} faces the centre in x`);
+    assert.ok(Math.abs(Math.cos(seat.rotation) - towardZ) < 1e-9, `seat ${index} faces the centre in z`);
+  }
+});
+
+test("the scene theme keeps dark and midnight in the dark room and gives light the daylight variant", () => {
+  assert.equal(officeSceneTheme("dark"), "dark");
+  assert.equal(officeSceneTheme("midnight"), "dark");
+  assert.equal(officeSceneTheme("light"), "light");
+  assert.equal(officeSceneTheme(null), "dark");
+  assert.equal(officeSceneTheme(undefined), "dark");
+  assert.equal(officeSceneTheme(""), "dark");
+});
+
+test("the project name is the last path segment, trailing separators removed", () => {
+  assert.equal(officeProjectName("/work/demo/"), "demo");
+  assert.equal(officeProjectName("C:\\work\\demo\\"), "demo");
+  assert.equal(officeProjectName("demo"), "demo");
+  assert.equal(officeProjectName("/"), "/");
+});
+
+test("the dashboard summary counts real roster statuses and the selected agent's focus", () => {
+  const statuses = { docs: "answering", code: "error" };
+  const summary = officeDashboardSummary({
+    project: "demo",
+    agents: DEFAULT_AGENTS,
+    selectedId: "code",
+    statuses,
+  });
+  assert.equal(summary.project, "demo");
+  assert.equal(summary.occupied, 4);
+  assert.equal(summary.capacity, 8);
+  assert.equal(summary.available, 2);
+  assert.equal(summary.answering, 1);
+  assert.equal(summary.error, 1);
+  assert.deepEqual(summary.selected, { name: "Code agent", focus: "Git evidence", status: "error" });
+
+  const idle = officeDashboardSummary({ project: "demo", agents: DEFAULT_AGENTS, selectedId: null });
+  assert.deepEqual(idle.selected, null);
+  assert.deepEqual([idle.available, idle.answering, idle.error], [4, 0, 0]);
+});
+
+test("the dashboard summary only reports the eight seats the office can show and the selected focus path", () => {
+  const folder = { id: "custom-folder", name: "Folder agent", source: "folder", folder: "ui/screens", skillId: "skills/meeting-folder", template: "" };
+  const agents = { agents: [...DEFAULT_AGENTS.agents, folder] };
+  const summary = officeDashboardSummary({ project: "demo", agents, selectedId: "custom-folder" });
+  assert.equal(summary.occupied, 5);
+  assert.deepEqual(summary.selected, { name: "Folder agent", focus: "ui/screens", status: "available" });
+  const beyond = { agents: Array.from({ length: MAX_AGENTS + 2 }, (_, i) => ({ ...folder, id: `extra-${i}`, name: `Extra ${i}` })) };
+  const capped = officeDashboardSummary({ project: "demo", agents: beyond, selectedId: "extra-9" });
+  assert.equal(capped.occupied, 8);
+  assert.equal(capped.available, 8);
+  assert.equal(capped.selected, null);
 });
 
 test("office history uses the existing transcript format and bounds itself", () => {

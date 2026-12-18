@@ -152,6 +152,32 @@ test("the lazy entry owns the stylesheets and the screen uses the shared editor 
   assert.match(src, /onUnavailable/);
 });
 
+test("the screen passes the project name, real status summary and theme mode into the scene", () => {
+  const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
+  assert.match(src, /officeDashboardSummary\(/);
+  assert.match(src, /MutationObserver/);
+  assert.match(src, /attributeFilter:\s*\["data-theme"\]/);
+  assert.match(src, /officeSceneTheme\(typeof document === "undefined" \? null : document\.documentElement\.dataset\.theme\)/);
+  assert.match(src, /officeProjectName\(projectRoot\)/);
+  assert.match(src, /createOfficeScene\(canvas, sceneStateRef\.current, \{[\s\S]*?\}, theme\)/);
+  assert.match(src, /statuses,\s*summary,/);
+  assert.match(src, /}, \[active, theme\]\);/);
+  assert.match(src, /<canvas key=\{theme\}/, "a theme switch gets a fresh canvas instead of a lost context");
+  // The rendered header and the dashboard summary use the same project label.
+  assert.match(src, /<p className="of-project">\{projectLabel\}<\/p>/);
+  assert.match(src, /const sceneState = useMemo<OfficeSceneState>\(\(\) => \(\{/);
+});
+
+test("the scene labels get selected, answering and error styling without losing the panel styles", () => {
+  const css = readFileSync(new URL("../office.css", import.meta.url), "utf8");
+  assert.match(css, /\.of-scene-label\[data-selected="true"\]/);
+  assert.match(css, /\.of-scene-label\[data-status="answering"\]/);
+  assert.match(css, /\.of-scene-label\[data-status="error"\]/);
+  assert.match(css, /\.of-panel \{/);
+  assert.match(css, /\.of-roster \{/);
+  assert.match(css, /\.of-stage \{/);
+});
+
 test("the panel gives a completed answer a polite live region without making the conversation live", () => {
   const out = screen();
   assert.match(out, /<p class="of-sr" role="status" aria-live="polite" aria-atomic="true"><\/p>/);

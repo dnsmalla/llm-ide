@@ -19,7 +19,17 @@ import {
 import { STATUS_LABEL } from "../meeting/chat.ts";
 import { needsFolderAllowed } from "../meeting/meeting-model.ts";
 import { createVoice, readSound, type SoundPrefs, type Voice } from "../meeting/speech.ts";
-import { officeDesks, officeHistory, selectedDesk, type OfficeTurn } from "./office-model.ts";
+import {
+  officeDashboardSummary,
+  officeDesks,
+  officeHistory,
+  officeProjectName,
+  officeSceneTheme,
+  selectedDesk,
+  type OfficeAgentStatus,
+  type OfficeThemeMode,
+  type OfficeTurn,
+} from "./office-model.ts";
 import type { OfficeDeps } from "./office-host.ts";
 import { createOfficeScene, webglAvailable, type OfficeScene, type OfficeSceneState } from "./office-scene.ts";
 
@@ -32,11 +42,10 @@ export interface OfficeScreenProps {
 }
 
 type SceneStatus = "idle" | "ready" | "unavailable";
-type AgentStatus = "available" | "answering" | "error";
+type AgentStatus = OfficeAgentStatus;
 
 const STATUS_TEXT: Record<AgentStatus, string> = { available: "Available", answering: "Answering", error: "Error" };
 const ALLOW_MESSAGE = "This project folder is not on your allowed list yet, so the agents may not read it. Allowing it lets the app's agents and tasks read and edit files in this folder, the same as adding it under Library → Sources → Repositories.";
-const projectName = (root: string): string => root.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || root;
 
 /** A status marker carries its word, so colour is never the only signal. */
 function StatusMark({ status }: { status: AgentStatus }) {
@@ -68,6 +77,8 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
   const [error, setError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const [sceneStatus, setSceneStatus] = useState<SceneStatus>("idle");
+  // The shell writes the app's theme as data-theme on the root; the scene follows that attribute.
+  const [theme, setTheme] = useState<OfficeThemeMode>(() => officeSceneTheme(typeof document === "undefined" ? null : document.documentElement.dataset.theme));
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const sceneRef = useRef<OfficeScene | null>(null);
   const askAbort = useRef<AbortController | null>(null);
@@ -76,6 +87,22 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
   const projectRootRef = useRef(projectRoot);
   projectRootRef.current = projectRoot;
   const announcedAnswer = useRef<{ agentId: string | null; key: string }>({ agentId: null, key: "" });
+
+  const statuses = useMemo<Record<string, AgentStatus>>(() => {
+    const out: Record<string, AgentStatus> = {};
+    for (const agent of agents.agents) {
+      if (asking === agent.id) {
+        out[agent.id] = "answering";
+      } else {
+        const list = turns[agent.id];
+        const last = list && list.length > 0 ? list[list.length - 1] : null;
+        out[agent.id] = last?.error ? "error" : "available";
+      }
+    }
+    return out;
+  }, [agents, asking, turns]);
+  const statusOf = (id: string): AgentStatus => statuses[id] ?? "available";
+  const projectLabel = projectRoot ? officeProjectName(projectRoot) : "No project open";
 
   const here = attendees(agents);
   const detailOf = (id: string): string => here.find((a) => a.key === id)?.detail ?? "";
@@ -105,6 +132,19 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
     if (!projectRoot) return;
     return subscribeAgents(projectRoot, (next) => setAgents(next));
   }, [projectRoot]);
+
+  // `applyTheme` only writes data-theme to the root, so observing that attribute reacts to both the
+  // status bar menu and Settings > Appearance without importing a second theme store. The scene
+  // effect below is keyed on the mode, so a light/dark switch recreates the room consistently.
+  useEffect(() => {
+    if (typeof document === "undefined" || typeof MutationObserver === "undefined") return;
+    const root = document.documentElement;
+    const read = () => setTheme(officeSceneTheme(root.dataset.theme));
+    read();
+    const observer = new MutationObserver(read);
+    observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => observer.disconnect();
+  }, []);
 
   // Another surface can remove the selected agent; its panel goes with it.
   useEffect(() => {
@@ -230,19 +270,23 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
     );
   };
 
-  const statusOf = (id: string): AgentStatus => {
-    if (asking === id) return "answering";
-    const list = turns[id];
-    const last = list && list.length > 0 ? list[list.length - 1] : null;
-    return last?.error ? "error" : "available";
-  };
+  // The wall dashboards draw only these facts: the project's name, real workstation/status counts
+  // and the selected agent's focus. No mocked numbers or charts.
+  const summary = useMemo(() => officeDashboardSummary({ project: projectLabel, agents, selectedId, statuses }), [
+    projectLabel,
+    agents,
+    selectedId,
+    statuses,
+  ]);
 
-  // The scene's state follows the roster, the selection and the one agent being asked.
+  // The scene's state follows the roster, the selection, the one agent being asked and the summary.
   const sceneState = useMemo<OfficeSceneState>(() => ({
     desks: officeDesks(agents),
     selectedId,
     answering: new Set(asking === null ? [] : [asking]),
-  }), [agents, selectedId, asking]);
+    statuses,
+    summary,
+  }), [agents, selectedId, asking, statuses, summary]);
   const sceneStateRef = useRef(sceneState);
   sceneStateRef.current = sceneState;
 
@@ -265,7 +309,7 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
           if (current) { sceneRef.current = null; current.dispose(); }
           setSceneStatus("unavailable");
         },
-      });
+      }, theme);
     } catch {
       scene = null;
     }
@@ -277,7 +321,7 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
       scene.dispose();
       setSceneStatus("idle");
     };
-  }, [active]);
+  }, [active, theme]);
 
   // Hiding the tab disposes the scene above; changing the roster, selection or ask state only updates it.
   useEffect(() => {
@@ -293,14 +337,16 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
         <header className="of-head">
           <div className="of-head-text">
             <h2 className="of-title">AI Office</h2>
-            <p className="of-project">{projectRoot ? projectName(projectRoot) : "No project open"}</p>
+            <p className="of-project">{projectLabel}</p>
           </div>
           <p className="of-hint">Select a desk or an agent in the roster. The office asks one agent at a time through the Agent meeting task; it never starts a meeting itself.</p>
         </header>
 
         {active && (
           <div className="of-stage">
-            <canvas ref={canvasRef} className="of-canvas" aria-hidden="true" />
+            {/* A theme switch disposes the old renderer; keying the canvas gives the new room a fresh
+                element, so it never tries to reuse the context the disposed renderer just lost. */}
+            <canvas key={theme} ref={canvasRef} className="of-canvas" aria-hidden="true" />
             {fallback && (
               <p className="of-fallback" role="status">The 3D office could not start. Use the roster below to select, add, edit and ask an agent.</p>
             )}

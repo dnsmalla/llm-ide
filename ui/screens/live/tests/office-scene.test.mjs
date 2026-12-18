@@ -1,8 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { OFFICE_DESKS } from "../office-model.ts";
+import { DEFAULT_AGENTS } from "../../meeting/agents.ts";
+import { OFFICE_DESKS, officeDashboardSummary, officeDesks } from "../office-model.ts";
 import { createOfficeScene, prefersReducedMotion, webglAvailable } from "../office-scene.ts";
+
+const sceneSrc = () => readFileSync(new URL("../office-scene.ts", import.meta.url), "utf8");
+const idleState = () => ({
+  desks: officeDesks(DEFAULT_AGENTS),
+  selectedId: null,
+  answering: new Set(),
+  statuses: {},
+  summary: officeDashboardSummary({ project: "demo", agents: DEFAULT_AGENTS, selectedId: null }),
+});
 
 test("the office scene reports WebGL availability without throwing", () => {
   assert.equal(webglAvailable({ getContext: () => ({}) }), true);
@@ -36,25 +46,82 @@ test("WebGL availability falls back from webgl2 to webgl", () => {
 });
 
 test("the office scene declines to start without WebGL", () => {
-  const state = {
-    desks: OFFICE_DESKS.map((desk) => ({ ...desk, agent: null })),
-    selectedId: null,
-    answering: new Set(),
-  };
   const scene = createOfficeScene(
     { getContext: () => null },
-    state,
+    idleState(),
     { select() {}, addAgent() {} },
   );
   assert.equal(scene, null);
 });
 
 test("the scene's overlay labels use their own class and disposal releases the WebGL context", () => {
-  const src = readFileSync(new URL("../office-scene.ts", import.meta.url), "utf8");
+  const src = sceneSrc();
   assert.match(src, /label\.className = "of-scene-label"/);
   assert.doesNotMatch(src, /label\.className = "of-label"/);
   assert.match(src, /label\.style\.cssText = labelStyle;/);
   assert.match(src, /"position:fixed"/);
   assert.match(src, /forceContextLoss\(\): void;/);
   assert.match(src, /renderer\.dispose\(\);\s*renderer\.forceContextLoss\(\);/);
+});
+
+test("the scene builds one oval command table, a glowing floor ring and a three-panel dashboard wall", () => {
+  const src = sceneSrc();
+  assert.match(src, /room\.name = "office-room"/);
+  assert.match(src, /name = "office-command-table"/);
+  assert.match(src, /name = "office-floor-ring"/);
+  assert.match(src, /name = "office-dashboard-wall"/);
+  assert.match(src, /office-dashboard-panel-\$\{/);
+  assert.match(src, /new THREE\.CanvasTexture\(canvas\)/);
+  assert.match(src, /getContext\("2d"\)/);
+  assert.doesNotMatch(src, /name = `office-desk-\$\{/);
+  assert.match(src, /OFFICE_DESKS/);
+});
+
+test("workstation avatars, monitors and hitboxes follow the oval seat positions", () => {
+  const src = sceneSrc();
+  assert.match(src, /name = `office-workstation-\$\{desk\.index\}`/);
+  assert.match(src, /name = `office-avatar-\$\{desk\.index\}`/);
+  assert.match(src, /name = `office-seat-hitbox-\$\{desk\.index\}`/);
+  assert.match(src, /group\.position\.set\(desk\.x, 0, desk\.z\)/);
+  assert.match(src, /group\.rotation\.y = desk\.rotation/);
+  assert.match(src, /callbacks\.addAgent\(\)/);
+  assert.match(src, /callbacks\.select\(agent\.id\)/);
+});
+
+test("the scene has a neon dark room and a daylight light room", () => {
+  const src = sceneSrc();
+  assert.match(src, /SCENE_PALETTES/);
+  assert.match(src, /dark:\s*\{/);
+  assert.match(src, /light:\s*\{/);
+  assert.match(src, /theme: OfficeThemeMode/);
+});
+
+test("the dashboard canvases draw only roster, status and selection data", () => {
+  const src = sceneSrc();
+  for (const field of ["summary.project", "summary.occupied", "summary.capacity", "summary.available", "summary.answering", "summary.error"]) {
+    assert.ok(src.includes(field), `dashboard reads ${field}`);
+  }
+  assert.match(src, /summary\.selected/);
+  assert.match(src, /selected\.name/);
+  assert.match(src, /selected\.focus/);
+  assert.match(src, /selected\.status/);
+  assert.doesNotMatch(src, /\b(revenue|pipeline|profit|sales|ARR|MRR)\b/i, "no invented financial metrics");
+});
+
+test("agent status reaches the monitor glow, the answering orb and the labels", () => {
+  const src = sceneSrc();
+  assert.match(src, /palette\.answering/);
+  assert.match(src, /palette\.error/);
+  assert.match(src, /dataset\.status = status/);
+  assert.match(src, /status === "answering"/);
+  assert.match(src, /status === "error"/);
+});
+
+test("theme changes recreate the scene without a second renderer dependency", () => {
+  const screen = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
+  assert.match(screen, /officeSceneTheme\(/);
+  assert.match(screen, /MutationObserver/);
+  assert.match(screen, /attributeFilter:\s*\["data-theme"\]/);
+  assert.match(screen, /}, \[active, theme\]\);/);
+  assert.match(screen, /createOfficeScene\(canvas, sceneStateRef\.current, \{[\s\S]*?\}, theme\)/);
 });
