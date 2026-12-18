@@ -590,8 +590,11 @@ A Factory run takes one work item through intake → plan → implement → veri
 - **Gates read an explicit verdict line.** The `verdict` artifact rule reads one named file (dot-folders allowed) and fails when the file or the exact line is missing. The `factory-intake` and `factory-review` skills end their reports with exactly one `Verdict: …` line.
 - **A `runOnce` stage runs once per run.** After it passes, later iterations of the same run skip it (logged `↷ <name>: passed earlier in this run`); a failed `runOnce` stage runs again.
 - **New `loop.json` fields decode tolerantly.** `runOnce` defaults to `false` and is written only when `true`; `check.verdict` round-trips verbatim.
+- **A failed Loop agent call still books the spend the core reports.** The loop core's `/kb/loop/agent-run` 504 carries `details.usage`; `guardedAgentCall` keeps it on the thrown outcome, and stage, repair and step-review results merge it. The run's cost, ceiling and issue summary count the failed call too. The core metered the work before it was cut off; dropping its cost made later calls look cheaper than they were.
+- **A Loop stage is named in the run log before it runs.** `createStageDeps.runStage` writes `$ <stage>` first; the stage's output follows when it returns. A long agent step must be visible while it hangs, not only after it fails.
+- **The Loop page's run log follows the selected loop.** Selecting a loop clears the previous loop's log and notice, then opens that loop's latest run if it has one. A live or starting run is never hidden by switching loops. A stale "The loop passed" banner on another loop was the previous run's result.
 
-Pinned by the tests in `desktop/src-tauri/src/loop_worktree.rs` and `loop_runner.rs`, `extension/tests/loop-agent.test.mjs`, `extension/tests/factory-ship.test.mjs` and `ui/screens/loop/tests/native-{model,runner,artifact,factory}.test.mjs`.
+Pinned by the tests in `desktop/src-tauri/src/loop_worktree.rs` and `loop_runner.rs`, `extension/tests/loop-agent.test.mjs`, `extension/tests/factory-ship.test.mjs`, `ui/screens/loop/tests/{loop-selection-log,native-model,native-runner,native-artifact,native-factory}.test.mjs` and `loop-kit/packages/core/test/native-{stage-exec,write-guard}.test.mjs`.
 
 ### ❌ DO NOT do these
 
