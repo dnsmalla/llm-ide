@@ -79,6 +79,12 @@ test("the accessible roster lists eight desks, each agent's source and skill, an
   assert.match(out, /class="of-roster"[^>]*aria-label="Agents in the office"/);
 });
 
+test("the roster's selected row has an accessible, visible selected state, not colour alone", () => {
+  const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
+  assert.match(src, /aria-current=\{isSelected \? "true" : undefined\}/);
+  assert.match(src, /<span className="of-selected">Selected<\/span>/);
+});
+
 test("the last agent cannot be removed and adding is disabled at eight agents", () => {
   const only = { agents: [{ id: "custom-tests", name: "Tests", source: "folder", folder: "extension/tests", skillId: "skills/meeting-folder", template: "" }] };
   const one = screen({ deps: fakeOfficeDeps({ readAgents: () => only }) });
@@ -118,6 +124,14 @@ test("the lazy entry owns the stylesheets and the screen uses the shared editor 
   const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
   assert.match(entry, /import "\.\/office\.css";/);
   assert.match(entry, /import "\.\.\/meeting\/meeting\.css";/);
+  assert.match(entry, /import "\.\.\/settings\/settings\.css";/);
+  const styles = [
+    entry.indexOf('import "../meeting/meeting.css";'),
+    entry.indexOf('import "../settings/settings.css";'),
+    entry.indexOf('import "./office.css";'),
+  ];
+  assert.ok(styles.every((at) => at >= 0), "the entry imports all three stylesheets");
+  assert.ok(styles[0] < styles[1] && styles[1] < styles[2], "base styles first and office.css last");
   assert.match(entry, /export \{ OfficeScreen as default \} from "\.\/OfficeScreen\.tsx";/);
   assert.doesNotMatch(src, /\.css"/);
   assert.match(src, /from "\.\.\/meeting\/AgentEditor\.tsx"/);
@@ -136,6 +150,14 @@ test("the lazy entry owns the stylesheets and the screen uses the shared editor 
   assert.match(src, /createOfficeScene\(canvas/);
   assert.match(src, /scene\.dispose\(\)/);
   assert.match(src, /onUnavailable/);
+});
+
+test("the panel gives a completed answer a polite live region without making the conversation live", () => {
+  const out = screen();
+  assert.match(out, /<p class="of-sr" role="status" aria-live="polite" aria-atomic="true"><\/p>/);
+  const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
+  assert.match(src, /announcedAnswer\.current\.agentId !== selectedAgent\.id/);
+  assert.doesNotMatch(src, /<ol className="of-turns"[^>]*aria-live/);
 });
 
 test("the Start agent meeting click unlocks the meeting voice inside the click before raising the handoff", () => {

@@ -66,6 +66,7 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
   const [asking, setAsking] = useState<string | null>(null);
   const [blocked, setBlocked] = useState<BlockedAsk | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState("");
   const [sceneStatus, setSceneStatus] = useState<SceneStatus>("idle");
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const sceneRef = useRef<OfficeScene | null>(null);
@@ -74,6 +75,7 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
   agentsRef.current = agents;
   const projectRootRef = useRef(projectRoot);
   projectRootRef.current = projectRoot;
+  const announcedAnswer = useRef<{ agentId: string | null; key: string }>({ agentId: null, key: "" });
 
   const here = attendees(agents);
   const detailOf = (id: string): string => here.find((a) => a.key === id)?.detail ?? "";
@@ -108,6 +110,29 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
   useEffect(() => {
     if (selectedId !== null && !agents.agents.some((a) => a.id === selectedId)) setSelectedId(null);
   }, [agents, selectedId]);
+
+  // Announce only a newly completed answer for the visible agent. A selection change shows an
+  // existing conversation silently, and the conversation list itself is not a live region.
+  useEffect(() => {
+    if (!selectedAgent) {
+      announcedAnswer.current = { agentId: null, key: "" };
+      setAnnouncement("");
+      return;
+    }
+    const list = turns[selectedAgent.id] ?? [];
+    const index = list.length - 1;
+    const answer = index >= 0 ? list[index]?.answer ?? null : null;
+    const key = answer ? `${index}:${answer.text}` : "";
+    if (announcedAnswer.current.agentId !== selectedAgent.id) {
+      announcedAnswer.current = { agentId: selectedAgent.id, key };
+      setAnnouncement("");
+      return;
+    }
+    if (answer && key !== announcedAnswer.current.key) {
+      announcedAnswer.current = { agentId: selectedAgent.id, key };
+      setAnnouncement(`${selectedAgent.name} answered: ${answer.text}`);
+    }
+  }, [selectedAgent, turns]);
 
   // Leaving the screen cancels the one question still on its way.
   useEffect(() => () => {
@@ -292,10 +317,12 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
             {officeDesks(agents).map((desk) => {
               const agent = desk.agent;
               const status = agent ? statusOf(agent.id) : null;
+              const isSelected = agent !== null && selectedId === agent.id;
               return (
                 <li key={desk.index} className="of-roster-seat"
                   data-empty={agent === null ? "true" : undefined}
-                  data-selected={agent && selectedId === agent.id ? "true" : undefined}
+                  data-selected={isSelected ? "true" : undefined}
+                  aria-current={isSelected ? "true" : undefined}
                   data-status={status ?? undefined}>
                   <span className="of-desk-number" aria-hidden="true">{desk.index + 1}</span>
                   {agent ? (
@@ -305,6 +332,7 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
                         <span className="of-agent-detail">{detailOf(agent.id)}</span>
                       </span>
                       <StatusMark status={status ?? "available"} />
+                      {isSelected && <span className="of-selected">Selected</span>}
                       <div className="of-actions">
                         <Button onClick={() => setSelectedId(agent.id)} label={`Select ${agent.name}`}>Select</Button>
                         <Button onClick={() => openEdit(agent)} disabled={!projectRoot || asking !== null} label={`Edit ${agent.name}`}>Edit</Button>
@@ -403,6 +431,8 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
             <p className="of-hint">Select a desk in the scene or an agent in the roster to see its role and ask it a question.</p>
           </div>
         )}
+
+        <p className="of-sr" role="status" aria-live="polite" aria-atomic="true">{announcement}</p>
 
         {blocked && projectRoot && (
           <div className="of-allow">

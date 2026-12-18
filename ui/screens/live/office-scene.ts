@@ -62,6 +62,7 @@ interface WebGLRendererLike {
   setSize(width: number, height: number, updateStyle?: boolean): void;
   render(scene: SceneLike, camera: PerspectiveCameraLike): void;
   dispose(): void;
+  forceContextLoss(): void;
 }
 interface OrbitControlsLike {
   target: Vector3Like;
@@ -532,7 +533,7 @@ export function createOfficeScene(
     group.add(avatar);
 
     const label = document.createElement("div");
-    label.className = "of-label";
+    label.className = "of-scene-label";
     label.setAttribute("aria-hidden", "true");
     label.style.cssText = labelStyle;
     labelLayer.appendChild(label);
@@ -869,6 +870,7 @@ export function createOfficeScene(
     for (const item of materials) item.dispose();
     scene.clear();
     renderer.dispose();
+    renderer.forceContextLoss();
     labelLayer.remove();
   }
 
