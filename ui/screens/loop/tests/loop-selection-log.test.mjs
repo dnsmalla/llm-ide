@@ -4,13 +4,15 @@ import { readFileSync } from "node:fs";
 
 const screen = readFileSync(new URL("../native/NativeLoopScreen.tsx", import.meta.url), "utf8");
 
-function selectLoopBody() {
-  const start = screen.indexOf("const selectLoop = (l: LoopDefinition) => {");
-  assert.notEqual(start, -1, "the Loop page has a loop selector");
+function functionBody(name) {
+  const start = screen.indexOf(name);
+  assert.notEqual(start, -1, `the Loop page has ${name}`);
   const end = screen.indexOf("\n  };", start);
-  assert.notEqual(end, -1, "the loop selector closes");
+  assert.notEqual(end, -1, `${name} closes`);
   return screen.slice(start, end);
 }
+
+const selectLoopBody = () => functionBody("const selectLoop = (l: LoopDefinition) => {");
 
 test("selecting a loop shows that loop's latest run instead of the previous loop's log", () => {
   const body = selectLoopBody();
@@ -28,4 +30,25 @@ test("selecting a loop with no run clears the previous log and notice", () => {
 test("selecting a loop while a run is active keeps that run's live log", () => {
   const body = selectLoopBody();
   assert.match(body, /runningRef\.current \|\| runningStageRef\.current \|\| startingRef\.current \|\| startGateRef\.current\.held \|\| managedActive !== null/);
+});
+
+test("Run stage closes an auto-opened past run so the new live log is visible", () => {
+  const body = functionBody("const runSelectedStage = async () => {");
+  assert.match(body, /setSelectedRun\(null\)/);
+  assert.match(body, /setRunRecord\(null\)/);
+});
+
+test("starting a managed run closes an auto-opened past run", () => {
+  const body = functionBody("const startManaged = (target: LoopDefinition, command: string | undefined) => {");
+  assert.match(body, /setSelectedRun\(null\)/);
+  assert.match(body, /setRunRecord\(null\)/);
+});
+
+test("a queued managed run becoming active closes an auto-opened past run", () => {
+  const start = screen.indexOf("const run = managedActive;");
+  const end = screen.indexOf("}, [managedActive]);", start);
+  assert.notEqual(end, -1, "the managed-run mirror effect closes");
+  const body = screen.slice(start, end);
+  assert.match(body, /setSelectedRun\(null\)/);
+  assert.match(body, /setRunRecord\(null\)/);
 });

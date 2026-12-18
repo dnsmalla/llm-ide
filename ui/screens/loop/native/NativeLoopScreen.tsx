@@ -368,18 +368,29 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   useEffect(() => {
     if (!projectRoot) { setRuns([]); return; }
     let live = true;
-    void readRecentRuns(fs).then((r) => { if (live) setRuns(r); }).catch(() => { if (live) setRuns([]); });
+    void readRecentRuns(fs, 50).then((r) => { if (live) setRuns(r); }).catch(() => { if (live) setRuns([]); });
     return () => { live = false; };
   }, [fs, projectRoot, notice, finishedTick]);
 
   // The run the manager is executing is mirrored into this page's run log (so Copy and Clear keep working) and its step is
   // followed in the Process pane. The end of a run is announced as an event: its final log, notice and Ship offer.
   const mirroredRef = useRef<{ runId: string; log: readonly string[] } | null>(null);
+  const activeRunSeenRef = useRef<string | null>(null);
   const loopIdRef = useRef<string | null>(null);
   useEffect(() => {
     const run = managedActive;
+    if (!run) { activeRunSeenRef.current = null; return; }
+    // A run becoming active owns the live log, including one that was queued while a past run was open on the page.
+    if (activeRunSeenRef.current !== run.runId) {
+      activeRunSeenRef.current = run.runId;
+      if (!runningStageRef.current) {
+        setSelectedRun(null);
+        setRunRecord(null);
+        setRunRecordLoaded(false);
+      }
+    }
     // A single "Run stage" owns the log while it runs.
-    if (!run || runningStageRef.current || mirroredRef.current?.log === run.log) return;
+    if (runningStageRef.current || mirroredRef.current?.log === run.log) return;
     mirroredRef.current = { runId: run.runId, log: run.log };
     setRunLogRaw(capRunLog([...run.log]));
     const now = loadRef.current;
@@ -1004,6 +1015,9 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
       m.installRunManagerHost();
       // A Review panel of this same loop belongs to the worktree the new run reuses: its Discard must not reach the new run.
       setShipRun((cur) => (cur && cur.entry.loopId === target.id ? null : cur));
+      setSelectedRun(null);
+      setRunRecord(null);
+      setRunRecordLoaded(false);
       startRun(root, loopRunItem(target, { ...(command ? { command } : {}) }), "full");
       if (here.some((r) => r.state !== "queued")) setNotice(`Queued “${target.name}”.`);
     }, (e: unknown) => setNotice(e instanceof Error ? e.message : "The loop could not be started."));
@@ -1066,6 +1080,9 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
     cancelledRef.current = false;
     // Stop aborts this stage's agent call through this signal.
     runAbortRef.current = new AbortController();
+    setSelectedRun(null);
+    setRunRecord(null);
+    setRunRecordLoaded(false);
     setRunningStage(true);
     setRunLog((l) => [...l, `$ ${stage.name}`, ""]);
     try {
