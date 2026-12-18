@@ -12864,6 +12864,13 @@ paths:
                           type:
                             - "string"
                             - "null"
+                        mergeable:
+                          type: "string"
+                          enum:
+                            - "yes"
+                            - "no"
+                            - "unknown"
+                          description: "Whether the provider says this can merge without conflicts; unknown while closed/merged or not yet computed"
                         commits:
                           type: "array"
                           description: "The MR's first 100 commits, oldest first (GitLab's newest-first list is reversed); absent when the commit list could not be read"
