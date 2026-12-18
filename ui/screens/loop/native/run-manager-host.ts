@@ -177,7 +177,7 @@ export function installRunManagerHost(): void {
       // A loop run is no phone claim and has no Factory issue trail; keeping it out of the bus runner's map stops it
       // growing per run. The Issue Generation starter still runs its native issue task once the plan passes.
       if (info.itemKey.startsWith("loop:")) return;
-      noteRunFinished(info.runId, info.statusCode, info.statusSummary);
+      noteRunFinished(info.runId, info.statusCode, info.statusSummary, info.noChange === true);
       // The run summary is the trail's last comment; the trail is then dropped.
       const trail = trailFor(info.runId, info.item);
       // A nothing-to-do run's one comment is Plan's finding (closeNoChange posts it); a summary on top would say it twice.
