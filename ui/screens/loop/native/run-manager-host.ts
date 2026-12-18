@@ -18,6 +18,7 @@ import { factoryRole, repoForIssue } from "./factory.ts";
 import { autoShipKind, decodeWorktreeDiff } from "./ship-model.ts";
 import { setRunRecordAutoShip, setRunRecordShip } from "./history.ts";
 import { issueTarget, issueTrail, runSummaryBody, type IssueTrail, type TrailDeps } from "./issue-trail.ts";
+import { closeNoChangeIssue } from "./no-change.ts";
 import { autoShipRun } from "../../factory/auto-ship.ts";
 import { readReworkCounts, watchMrsOnce, writeReworkCounts } from "../../factory/mr-watch.ts";
 import { autoResumeOnce, readAutoResumed, writeAutoResumed } from "../../factory/auto-resume.ts";
@@ -160,6 +161,11 @@ export function installRunManagerHost(): void {
     // A stage boundary renews the phone command's lease instead of waiting for the 60 s tick.
     onStage: () => { if (busDeps) kickPoll(busDeps); },
     subscribeProject: (listener) => projectStore.subscribe(listener),
+    // Plan found nothing to do: comment its finding on the issue and close it (Settings decides whether closing is allowed).
+    closeNoChange: async ({ item, finding }) => {
+      const target = issueTarget(item);
+      return target ? (await closeNoChangeIssue(trailDeps, target, finding)).line : "";
+    },
     autoShip: shipFinishedRun,
     // The bus runner reports a finished Factory run to the phone's claimed command (B5).
     onRunFinished: (info) => {

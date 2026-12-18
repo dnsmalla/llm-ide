@@ -21,6 +21,7 @@ export type RunMode = any;
 export const loadOrCreateFactoryLoop: any = async () => null;
 export const setConcurrency: any = () => undefined;
 export const shipHeldRun: any = async () => "Loop is not part of this build.";
+export const closeHeldRun: any = async () => "Loop is not part of this build.";
 export const retryHeldRecords: any = async () => undefined;
 export const dropHeldRecords: any = () => undefined;
 export const heldAndStuckRunIds: any = () => ({ held: new Set(), stuck: new Set() });

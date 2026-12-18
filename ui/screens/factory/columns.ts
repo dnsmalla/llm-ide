@@ -35,6 +35,10 @@ export interface RunRecordFacts {
   awaiting?: { held: "success" | "failed"; kind: AutoShipKind; failedStage: string | null; stepReviewNote?: string } | null;
   /** The step-review warning the run's MR carries (the held note, else the one its own step reviews imply), or undefined. */
   stepReviewNote?: string;
+  /** A Human-mode run Plan ended with no-change: the finding, waiting for Approve close; null otherwise. */
+  awaitingClose?: { finding: string } | null;
+  /** Set once Approve close ran; null otherwise. */
+  issueClosed?: { line: string; at: string } | null;
   reviewedPatchId: string | null; endedAt: string | null; entry: { id: string; startedAt: string } | null;
 }
 
@@ -48,6 +52,7 @@ export const NOTE = {
   ciFailedAndComments: "CI failed, new review comments", closedUnmerged: "Closed without merge", ciRunning: "CI running",
   failed: "Failed", stopped: "Stopped", error: "Error", blocked: "Blocked", notShipped: "Not shipped", awaitingReview: "Awaiting your review",
   continuingAutomatically: "Continuing automatically…", stoppedNoMr: "Stopped, no MR opened",
+  awaitingClose: "Nothing to do: approve close", nothingToDo: "Nothing to do",
 } as const;
 
 const RUN_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -105,6 +110,8 @@ export function decodeRunRecordFacts(raw: unknown, entry: { id: string; startedA
     autoShipBlocked: isRecord(raw.autoShip) && typeof raw.autoShip.blocked === "string" && raw.autoShip.blocked.trim() !== "" ? displayText(raw.autoShip.blocked).slice(0, 300) : null,
     stepReviews: decodeStepReviewCounts(raw.stepReviews),
     awaiting: decodeAwaiting(raw.awaiting),
+    awaitingClose: isRecord(raw.awaitingClose) && typeof raw.awaitingClose.finding === "string" ? { finding: raw.awaitingClose.finding.slice(0, 4000) } : null,
+    issueClosed: isRecord(raw.issueClosed) && typeof raw.issueClosed.line === "string" && typeof raw.issueClosed.at === "string" ? { line: raw.issueClosed.line.slice(0, 300), at: raw.issueClosed.at } : null,
     ...(stepReviewNote ? { stepReviewNote } : {}),
     loopback: decodeLoopback(raw.loopback),
     endedAt: typeof raw.endedAt === "string" ? raw.endedAt : null,
@@ -178,6 +185,9 @@ export function columnFor(f: ItemFacts): { column: Column; note: string | null }
     return { column: "shipped", note: s.ci === "pending" ? NOTE.ciRunning : null };
   }
   if (rec.needsDecision !== null) return { column: "needsDecision", note: null };
+  // Plan found nothing to do: closed (Auto, or after Approve close) is Done; a Human hold waits for Approve close.
+  if (rec.statusCode === "no_change" || rec.issueClosed) return { column: "done", note: NOTE.nothingToDo };
+  if (rec.statusCode === "awaiting_review" && rec.awaitingClose) return { column: "needsYou", note: NOTE.awaitingClose };
   // A looping run that spent its rounds ends here with no MR: a person decides, never a button that would ship it.
   if (rec.statusCode === LOOPBACK_STOPPED_CODE) return { column: "needsYou", note: NOTE.stoppedNoMr };
   // The run should have opened its MR but could not: a passed run keeps its Ship button, any other waits for a person.

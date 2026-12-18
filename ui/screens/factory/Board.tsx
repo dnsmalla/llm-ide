@@ -7,7 +7,7 @@ import { StatusBanner } from "@llmide/ui-kit";
 import { createHostFs } from "../explorer/fs";
 import { inSshMode, invokeHost } from "../shell/host";
 import { setRunRecordShip } from "#loop-core/history.ts";
-import { LOOP_PAGE_NOTE, cancelRun, loadOrCreateFactoryLoop, concurrency, dropHeldRecords, heldAndStuckRunIds, retryHeldRecords, factoryLiveRuns, setConcurrency, shipHeldRun, startRun, subscribe as subscribeRuns, takeRunNotice, type LiveRun } from "#loop-core/run-manager.ts";
+import { LOOP_PAGE_NOTE, cancelRun, loadOrCreateFactoryLoop, concurrency, dropHeldRecords, heldAndStuckRunIds, retryHeldRecords, factoryLiveRuns, setConcurrency, shipHeldRun, closeHeldRun, startRun, subscribe as subscribeRuns, takeRunNotice, type LiveRun } from "#loop-core/run-manager.ts";
 import { installRunManagerHost } from "#loop-core/run-manager-host.ts";
 import { ShipPanel } from "#loop-core/ShipPanel.tsx";
 import { decodeWorktreeDiff } from "#loop-core/ship-model.ts";
@@ -454,6 +454,23 @@ export default function Board({ active, projectRoot, focus, serverFiles = false 
         void act(async () => {
           try {
             const line = await shipHeldRun(root, item, { runId: rec.runId, entry, awaiting, statusCode: rec.statusCode, shipped: Boolean(rec.ship) });
+            if (line) setNotice(line);
+            await refreshStatus(true);
+          } finally {
+            setShipping((cur) => { const next = new Set(cur); next.delete(item.key); return next; });
+          }
+        });
+        return;
+      }
+      case "approveClose": {
+        const rec = facts.get(item.key)?.lastRecord;
+        const awaitingClose = rec?.awaitingClose;
+        const entry = rec?.entry;
+        if (!rec || !awaitingClose || !entry) { setError("This card is not waiting for a close. Refresh and try again."); return; }
+        setShipping((cur) => new Set(cur).add(item.key));
+        void act(async () => {
+          try {
+            const line = await closeHeldRun(root, item, { runId: rec.runId, entry, awaitingClose, statusCode: rec.statusCode, issueClosed: rec.issueClosed ?? null });
             if (line) setNotice(line);
             await refreshStatus(true);
           } finally {

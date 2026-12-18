@@ -14,7 +14,7 @@ import { SHIP_STATUS_BATCH } from "#loop-core/ship-model.ts";
 export { factoryAnchor, focusKeyFromAnchor } from "./anchor.ts";
 
 export const STATUS_REFRESH_MS = 5 * 60 * 1000;
-export type CardAction = "start" | "openDiff" | "ship" | "sendBack" | "discard" | "openRequest" | "resume" | "finishChecks" | "rerun" | "intake" | "answer" | "approve" | "requestChanges" | "retryRecord" | "openLog" | "done";
+export type CardAction = "start" | "openDiff" | "ship" | "sendBack" | "discard" | "openRequest" | "resume" | "finishChecks" | "rerun" | "intake" | "answer" | "approve" | "approveClose" | "requestChanges" | "retryRecord" | "openLog" | "done";
 export interface CardView {
   key: string; title: string; source: WorkItemRecord["source"]; note: string | null; actions: CardAction[];
   /** The board lane the card sits in (a process step, or backlog / MR / done). */
@@ -50,7 +50,7 @@ export function loopbackTitle(l: LoopbackFacts): string {
   if (l.reason === "nochange") return "No code was changed and the tests fail";
   return `Stopped at its limit in round ${l.rounds} of ${l.maxRounds}`;
 }
-export const ACTION_LABELS: Readonly<Record<CardAction, string>> = { start: "Start", openDiff: "Open diff", ship: "Ship", sendBack: "Send back", discard: "Discard", openRequest: "Open PR/MR", resume: "Resume", finishChecks: "Continue", rerun: "Run again from start", intake: "Run intake", answer: "Answer & continue", approve: "Approve", requestChanges: "Request changes", retryRecord: "Retry record", openLog: "Open run log & plan", done: "Done" };
+export const ACTION_LABELS: Readonly<Record<CardAction, string>> = { start: "Start", openDiff: "Open diff", ship: "Ship", sendBack: "Send back", discard: "Discard", openRequest: "Open PR/MR", resume: "Resume", finishChecks: "Continue", rerun: "Run again from start", intake: "Run intake", answer: "Answer & continue", approve: "Approve", approveClose: "Approve close", requestChanges: "Request changes", retryRecord: "Retry record", openLog: "Open run log & plan", done: "Done" };
 export const SOURCE_LABELS: Readonly<Record<WorkItemRecord["source"], string>> = { issue: "Issue", spec: "Spec", text: "Text" };
 export const EMPTY_FACTS: ItemFacts = { live: null, lastRecord: null, worktreeExists: false, ship: null, shipStatusError: false, lastKnownColumn: null };
 
@@ -73,13 +73,14 @@ export function actionsFor(column: Column, note: string | null, process: { intak
       if (note === NOTE.ciFailed || note === NOTE.newComments || note === NOTE.ciFailedAndComments) return ["sendBack", "openRequest", "openDiff", "discard"];
       if (note === NOTE.closedUnmerged || note === NOTE.statusUnavailable) return ["openRequest", "discard"];
       // A run held for a person's review is approved or sent back from the card.
+      if (note === NOTE.awaitingClose) return ["approveClose", "discard"];
       if (note === NOTE.awaitingReview) return ["approve", "requestChanges", "openDiff", "discard"];
       if (note === NOTE.stoppedNoMr) return ["openDiff", "rerun", "discard"];
       if (note === NOTE.notShipped) return ["rerun", "openDiff", "discard"];
       return ["resume", "openDiff", "discard"];
     case "readyToShip": return ["openDiff", "ship", "discard"];
     case "shipped": return ["openRequest", "openDiff"];
-    case "done": return ["openRequest", "discard"];
+    case "done": return note === NOTE.nothingToDo ? ["discard"] : ["openRequest", "discard"];
   }
 }
 

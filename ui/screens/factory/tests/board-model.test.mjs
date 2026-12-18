@@ -513,3 +513,11 @@ test("requestLink labels an MR from its URL and refuses unsafe ones", () => {
   assert.equal(requestLink("http://gitlab.com/g/p/-/merge_requests/1"), null);
   assert.equal(requestLink(null), null);
 });
+
+test("no-change: a held close offers Approve close and Discard; a Nothing to do card offers only Discard", async () => {
+  const { actionsFor, ACTION_LABELS } = await import("../board-model.ts");
+  const { NOTE } = await import("../columns.ts");
+  assert.deepEqual(actionsFor("needsYou", NOTE.awaitingClose), ["approveClose", "discard"]);
+  assert.equal(ACTION_LABELS.approveClose, "Approve close");
+  assert.deepEqual(actionsFor("done", NOTE.nothingToDo), ["discard"]);
+});

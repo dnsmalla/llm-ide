@@ -84,7 +84,7 @@ test("a passed intake-only run goes back to Inbox, ready to start", () => {
 test("decodeRunRecordFacts reads the factory fields and rejects other records", () => {
   const raw = { id: "e1", statusCode: "success", endedAt: "2026-11-09T10:00:00.000Z", factoryMode: "intakeOnly", worktree: { runId: "r1", branch: "factory/r1", baseCommit: "abc", repo: "code/web" }, ship: { provider: "gitlab", url: "https://gitlab.com/acme/web/-/merge_requests/3", commit: "def", reused: false }, needsDecision: null };
   const entry = { id: "e1", startedAt: "2026-11-09T09:00:00.000Z" };
-  assert.deepEqual(decodeRunRecordFacts(raw, entry), { runId: "r1", mode: "intakeOnly", statusCode: "success", needsDecision: null, ship: { provider: "gitlab", url: "https://gitlab.com/acme/web/-/merge_requests/3" }, reviewedPatchId: null, costUsd: null, durationSeconds: null, verdict: null, changed: null, test: null, failingStage: null, lastStage: null, readiness: null, autoShipBlocked: null, stepReviews: null, awaiting: null, loopback: null, endedAt: "2026-11-09T10:00:00.000Z", entry });
+  assert.deepEqual(decodeRunRecordFacts(raw, entry), { runId: "r1", mode: "intakeOnly", statusCode: "success", needsDecision: null, ship: { provider: "gitlab", url: "https://gitlab.com/acme/web/-/merge_requests/3" }, reviewedPatchId: null, costUsd: null, durationSeconds: null, verdict: null, changed: null, test: null, failingStage: null, lastStage: null, readiness: null, autoShipBlocked: null, stepReviews: null, awaiting: null, awaitingClose: null, issueClosed: null, loopback: null, endedAt: "2026-11-09T10:00:00.000Z", entry });
   const reviewed = "d".repeat(64);
   assert.equal(decodeRunRecordFacts({ ...raw, diffSummary: { files: ["src/a.ts"], truncated: false, patchId: reviewed } }).reviewedPatchId, reviewed);
   assert.equal(decodeRunRecordFacts({ ...raw, diffSummary: { files: [], truncated: false, patchId: "short" } }).reviewedPatchId, null, "a malformed id never becomes a comparison");
@@ -198,4 +198,16 @@ test("decodeRunRecordFacts reads a loopback object tolerantly", () => {
 test("a stopped.limit record needs you with the no-MR note; a plain failure keeps Failed", () => {
   assert.deepEqual(columnFor(facts({ lastRecord: record({ statusCode: "stopped.limit" }), worktreeExists: true })), { column: "needsYou", note: "Stopped, no MR opened" });
   assert.equal(columnFor(facts({ lastRecord: record({ statusCode: "failed" }), worktreeExists: true })).note, NOTE.failed);
+});
+
+test("no-change: a held close is a Needs you card; a closed or Auto no-change run is Done as Nothing to do", () => {
+  const raw = (over) => ({ worktree: { runId: "r1" }, statusCode: "awaiting_review", config: { stages: [] }, factoryMode: "full", ...over });
+  const held = decodeRunRecordFacts(raw({ awaitingClose: { finding: "Already fixed." } }));
+  assert.deepEqual(held.awaitingClose, { finding: "Already fixed." });
+  assert.deepEqual(columnFor(facts({ lastRecord: held })), { column: "needsYou", note: NOTE.awaitingClose });
+  const closed = decodeRunRecordFacts(raw({ awaitingClose: { finding: "x" }, issueClosed: { line: "Issue closed with Factory's finding.", at: "2026-11-09T11:00:00.000Z" } }));
+  assert.deepEqual(closed.issueClosed, { line: "Issue closed with Factory's finding.", at: "2026-11-09T11:00:00.000Z" });
+  assert.deepEqual(columnFor(facts({ lastRecord: closed })), { column: "done", note: NOTE.nothingToDo });
+  assert.deepEqual(columnFor(facts({ lastRecord: record({ statusCode: "no_change" }) })), { column: "done", note: NOTE.nothingToDo });
+  assert.equal(decodeRunRecordFacts(raw({ awaitingClose: { finding: 3 } })).awaitingClose, null);
 });

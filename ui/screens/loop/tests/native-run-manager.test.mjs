@@ -1439,3 +1439,54 @@ test("a failed attach does not count as a failed start", async () => {
   const started = await startItemRuns([{ key: "1" }], (item) => `run-${item.key}`, async () => { throw new Error("link lost"); });
   assert.deepEqual(started, { runIds: ["run-1"], notStarted: [] });
 });
+
+const NO_CHANGE = { ...PASSED, passed: false, statusSummary: "nothing to do: Already fixed.", noChange: "Already fixed." };
+
+test("no-change: in Auto the issue is closed at once and nothing ships", async () => {
+  const closes = [];
+  const shipped = [];
+  setup({ closeNoChange: async (e) => { closes.push(e); return "Issue closed with Factory's finding."; }, autoShip: async (e) => { shipped.push(e); return ""; } });
+  const a = rm.startRun("/p", item(1), "full");
+  await settle();
+  await finish(a, NO_CHANGE);
+  assert.equal(closes.length, 1);
+  assert.deepEqual({ runId: closes[0].runId, finding: closes[0].finding, item: closes[0].item.id }, { runId: a, finding: "Already fixed.", item: "1" });
+  const rec = world.records.at(-1).record;
+  assert.equal(rec.statusCode, "no_change");
+  assert.equal(rec.statusSummary, "nothing to do: Already fixed. Issue closed with Factory's finding.");
+  assert.equal(rec.awaiting, undefined);
+  assert.equal(shipped.filter((e) => e.statusCode === "success").length, 0);
+});
+
+test("no-change: in Human the run is held with the finding and nothing is closed", async () => {
+  const closes = [];
+  setup({
+    loadFactoryLoop: async () => ({ ...FACTORY_LOOP, config: { ...structuredClone(FACTORY_LOOP.config), reviewMode: "human" } }),
+    closeNoChange: async (e) => { closes.push(e); return "closed"; },
+  });
+  const a = rm.startRun("/p", item(1), "full");
+  await settle();
+  await finish(a, NO_CHANGE);
+  const rec = world.records.at(-1).record;
+  assert.equal(rec.statusCode, "awaiting_review");
+  assert.deepEqual(rec.awaitingClose, { finding: "Already fixed." });
+  assert.equal(rec.awaiting, undefined, "never shipped on Approve");
+  assert.equal(closes.length, 0);
+});
+
+test("no-change: closeHeldRun closes a held run once, from its saved record facts", async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const closes = [];
+  setup({ closeNoChange: async (e) => { closes.push(e); await gate; return "Issue closed with Factory's finding."; } });
+  const facts = { runId: "r9", entry: { id: "e1", startedAt: "2026-11-09T10:00:00Z" }, statusCode: "awaiting_review", awaitingClose: { finding: "Already fixed." } };
+  const first = rm.closeHeldRun("/p", item(9), facts);
+  assert.equal(await rm.closeHeldRun("/p", item(9), facts), "Already closing this issue.");
+  release();
+  assert.equal(await first, "Issue closed with Factory's finding.");
+  assert.equal(closes.length, 1);
+  assert.equal(closes[0].finding, "Already fixed.");
+  assert.equal(await rm.closeHeldRun("/p", item(9), { ...facts, statusCode: "no_change" }), "Not closed: this run is no longer waiting for review.");
+  assert.equal(await rm.closeHeldRun("/p", item(9), { ...facts, issueClosed: { line: "x", at: "y" } }), "Not closed: this run is no longer waiting for review.");
+  assert.equal(closes.length, 1);
+});
