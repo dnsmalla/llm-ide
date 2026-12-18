@@ -83,3 +83,10 @@ test("mergeMr sends exactly the url and the approved head, and reports the core'
   assert.equal(out.ok, false);
   assert.match(out.note, /may or may not have gone through/i);
 });
+
+test("isFactoryMr: one unreadable run record is skipped, and an older record can still answer yes", async () => {
+  const good = projectFs([["new", null], ["old", shipOf(GH)]]);
+  const fs = { list: good.list, async read(path) { if (path.includes("new")) throw new Error("disk"); return good.read(path); } };
+  const host = createMergeHost({ fs, requestRaw: async () => { throw new Error("unused"); } });
+  assert.equal(await host.isFactoryMr(GH), true);
+});

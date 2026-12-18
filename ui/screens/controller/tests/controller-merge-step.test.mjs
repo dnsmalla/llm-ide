@@ -130,3 +130,16 @@ test("merge: Stop that lands right after the Merge click wins: nothing is merged
   assert.equal(out.note, "Stopped.");
   assert.equal(names(h.calls).includes("merge"), false);
 });
+
+test("merge: a Settings switch turned off while the approval waited stops the merge", async () => {
+  let reads = 0;
+  const h = harness();
+  const out = await createStartTarget({
+    ...{ projectRoot: "/p", isFactoryMr: async () => true, readMrFacts: async () => ({ facts: FACTS, open: true, draft: false }), mergeApproval: { ask: async () => "merge" } },
+    mergeAllowed: () => { reads += 1; return { github: reads === 1, gitlab: false }; },
+    mergeMr: async () => { h.calls.push(["merge"]); return { ok: true }; },
+  })({ kind: "merge", url: URL_GH }, new AbortController().signal, { title: "Merge", goal: `Merge ${URL_GH}`, earlier: [], budgetUsd: 1, progress: () => {} });
+  assert.equal(out.ok, false);
+  assert.match(out.note, /Merge MR \/ PR is off/);
+  assert.equal(h.calls.length, 0, "nothing merged");
+});

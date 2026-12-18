@@ -155,6 +155,8 @@ async function mergeStep(d: TargetDeps, url: string, signal: AbortSignal, step: 
   if (answer !== "merge") return { ok: false, declined: true, note: answer === "decline" ? DECLINED_MERGE : MERGE_EXPIRED, runId: null, costUsd: null };
   // A Stop (or the time limit) that lands between the Merge click and this line still wins.
   if (signal.aborted) return failed(STOPPED);
+  // The switch may have been turned off while the approval waited (up to 15 minutes): read it again.
+  if (!d.mergeAllowed()[provider]) return failed(`Merge MR / PR is off in Settings → Repositories for ${PROVIDER_NAME[provider]}: turn it on there first.`);
   progress({ note: "Merging…" });
   const merged = await d.mergeMr(url, read.facts.head);
   return merged.ok ? { ok: true, note: "Merged.", runId: null, costUsd: null } : failed(merged.note);
