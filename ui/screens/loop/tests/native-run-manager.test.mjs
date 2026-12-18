@@ -723,6 +723,23 @@ test("reviewMode human holds a passing run as awaiting_review and ships nothing"
   assert.deepEqual(shipped, ["awaiting_review"]);
 });
 
+test("a run that passed needing no change is neither held nor shipped, and its record says so", async () => {
+  for (const reviewMode of ["human", "auto"]) {
+    const shipped = [];
+    setup({
+      loadFactoryLoop: async () => ({ ...FACTORY_LOOP, config: { ...structuredClone(FACTORY_LOOP.config), reviewMode } }),
+      autoShip: async (e) => { shipped.push(e.statusCode); return ""; },
+    });
+    const a = rm.startRun("/p", item(1), "full");
+    await settle();
+    await finish(a, { passed: true, iterationsUsed: 1, stages: [], iterations: [], failedStage: null, statusSummary: "No change needed: no UI here", noChange: true });
+    const rec = world.records.at(-1);
+    assert.equal(rec.record.statusCode, "success", reviewMode);
+    assert.equal(rec.record.noChange, true);
+    assert.deepEqual(shipped, [], `${reviewMode}: nothing to ship, no "not shipped" comment`);
+  }
+});
+
 test("without reviewMode a passing run is success; a cancelled or errored run is never held", async () => {
   setup();
   const a = rm.startRun("/p", item(1), "full");

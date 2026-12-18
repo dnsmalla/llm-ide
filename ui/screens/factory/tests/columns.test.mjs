@@ -150,6 +150,13 @@ test("a run that could not open its MR says why: a passed one keeps Ship, any ot
   assert.equal(decodeRunRecordFacts({ statusCode: "success", worktree: { runId: "r1" }, autoShip: { blocked: 7 } }).autoShipBlocked, null);
 });
 
+test("a run that passed needing no change is done, with no Ship button, and the flag survives decoding", () => {
+  const rec = decodeRunRecordFacts({ statusCode: "success", worktree: { runId: "r1" }, noChange: true, statusSummary: "No change needed: no UI here" });
+  assert.equal(rec.noChange, true);
+  assert.deepEqual(columnFor({ live: null, lastRecord: rec, worktreeExists: true, ship: null, shipStatusError: false, lastKnownColumn: null }), { column: "done", note: "No change needed" });
+  assert.equal("noChange" in decodeRunRecordFacts({ statusCode: "success", worktree: { runId: "r1" }, noChange: "yes" }), false);
+});
+
 test("decodeRunRecordFacts counts step review verdicts and ignores malformed entries", () => {
   const raw = {
     worktree: { runId: "r1" },

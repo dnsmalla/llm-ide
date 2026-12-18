@@ -25,6 +25,8 @@ export interface RunRecordFacts {
   /** The last step the run reached (where it stopped or finished), or null. */
   lastStage?: string | null;
   readiness: string | null;
+  /** The run passed without changing anything (its verdict says why): nothing to ship. */
+  noChange?: boolean;
   /** Why the run did not open its draft MR by itself (auto-ship refused or failed), or null. */
   autoShipBlocked?: string | null;
   /** Step review verdict counts, or null when the record has none (older records never do). */
@@ -46,7 +48,7 @@ export const NOTE = {
   queued: "Queued", paused: "Paused", interrupted: "Interrupted", recordPending: "Record pending", recordStuck: "Record not written", intakeReady: "Intake ready",
   statusUnavailable: "status unavailable", ciFailed: "CI failed", newComments: "New review comments",
   ciFailedAndComments: "CI failed, new review comments", closedUnmerged: "Closed without merge", ciRunning: "CI running",
-  failed: "Failed", stopped: "Stopped", error: "Error", blocked: "Blocked", notShipped: "Not shipped", awaitingReview: "Awaiting your review",
+  failed: "Failed", stopped: "Stopped", error: "Error", blocked: "Blocked", notShipped: "Not shipped", noChange: "No change needed", awaitingReview: "Awaiting your review",
   continuingAutomatically: "Continuing automatically…", stoppedNoMr: "Stopped, no MR opened",
 } as const;
 
@@ -102,6 +104,7 @@ export function decodeRunRecordFacts(raw: unknown, entry: { id: string; startedA
     failingStage: failed && typeof failed.stageName === "string" ? { name: failed.stageName.slice(0, 120), error: displayText(typeof (failed.run as Record<string, unknown>)?.stdout === "string" ? ((failed.run as Record<string, unknown>).stdout as string) : "").split("\n").slice(0, 3).join("\n").slice(0, 600) } : null,
     lastStage: (() => { const n = stages.at(-1)?.stageName; return typeof n === "string" && n !== "" ? n.slice(0, 120) : null; })(),
     readiness,
+    ...(raw.noChange === true ? { noChange: true } : {}),
     autoShipBlocked: isRecord(raw.autoShip) && typeof raw.autoShip.blocked === "string" && raw.autoShip.blocked.trim() !== "" ? displayText(raw.autoShip.blocked).slice(0, 300) : null,
     stepReviews: decodeStepReviewCounts(raw.stepReviews),
     awaiting: decodeAwaiting(raw.awaiting),
@@ -181,6 +184,8 @@ export function columnFor(f: ItemFacts): { column: Column; note: string | null }
   // A looping run that spent its rounds ends here with no MR: a person decides, never a button that would ship it.
   if (rec.statusCode === LOOPBACK_STOPPED_CODE) return { column: "needsYou", note: NOTE.stoppedNoMr };
   // The run should have opened its MR but could not: a passed run keeps its Ship button, any other waits for a person.
+  // Passed with nothing to change (the issue did not apply): finished, with the reason on the card, and no Ship button.
+  if (rec.noChange && rec.statusCode === "success") return { column: "done", note: NOTE.noChange };
   if (rec.autoShipBlocked) return rec.statusCode === "success" ? { column: "readyToShip", note: NOTE.notShipped } : { column: "needsYou", note: NOTE.notShipped };
   // Held for a person (reviewMode human). An MR-blocked record keeps the branch above, which is checked first.
   if (rec.statusCode === "awaiting_review") return { column: "needsYou", note: NOTE.awaitingReview };
