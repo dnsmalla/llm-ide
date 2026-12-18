@@ -23,6 +23,9 @@ export interface StepOutcome {
   costUsd?: number | null;
   /** What later steps are given of this step: an agent step's reply text; absent for the others, whose note is used. */
   result?: string;
+  /** A person declined this step (or let its approval expire): the run ends "stopped", and the planner is NOT asked for
+   *  another plan, since the answer was a decision, not a failure to work around. */
+  declined?: boolean;
 }
 
 /** A step's result is cut to this many chars wherever it is carried to a later step, the planner or the goal check. */
@@ -529,9 +532,17 @@ async function runSteps(ctx: RunContext, from: number, world: CheckWorld): Promi
     if (!outcome.ok) {
       // A step that failed because the run was stopped or limited ends the run by that rule, not as a failure.
       const abort = abortEnding(ctx.input.signal);
-      if (abort === null) return { kind: "failed", summary: failedSummary(index + 1, outcome.note) };
-      await endRun(ctx, abort);
-      return ENDED;
+      if (abort !== null) {
+        await endRun(ctx, abort);
+        return ENDED;
+      }
+      // A person's "no" (a declined or expired merge) is a decision, not a failure to work around: the run stops here
+      // and the planner is not asked for another way to do it.
+      if (outcome.declined === true) {
+        await endRun(ctx, { status: "stopped", summary: `Stopped at step ${index + 1}: ${outcome.note}` });
+        return ENDED;
+      }
+      return { kind: "failed", summary: failedSummary(index + 1, outcome.note) };
     }
     if (index < steps.length - 1 && !(await saveRecord(ctx))) return ENDED;
   }

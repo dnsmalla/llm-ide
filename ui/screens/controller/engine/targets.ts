@@ -5,6 +5,8 @@ import type { LoopDefinition } from "#loop-core/model.ts";
 import { loopRunItem, type LoopRunEvent, type RunItem } from "#loop-core/run-manager.ts";
 import type { ScheduledOutcome } from "../../tasks/schedule.ts";
 import { MAX_GOAL_CHARS, type RunTarget } from "./plan.ts";
+import { NOT_AN_MR_URL, PROVIDER_NAME, mrProviderOf } from "./merge-url.ts";
+import type { MergeApproval, MergeFacts } from "./merge-approval.ts";
 import { earlierLines, RESULT_CHARS, type EarlierStep, type StepContext, type StepOutcome } from "./run.ts";
 
 /** A run refused before it has a record leaves the live list with no notice; the notice may still be on its way. */
@@ -68,6 +70,16 @@ export interface TargetDeps {
   startIssueRuns(projectRoot: string, issueIds: readonly string[]): Promise<{ runIds: string[]; missing: string[] }>;
   startTextRun(projectRoot: string, title: string, body: string): Promise<{ runId: string | null; reason?: string }>;
   runTask(taskId: string, signal: AbortSignal): Promise<ScheduledOutcome>;
+  /** Settings → Repositories → "Merge MR / PR", per provider, read when a merge step starts. */
+  mergeAllowed(): { github: boolean; gitlab: boolean };
+  /** True when a Factory run of this project recorded this MR/PR URL as the one it opened. */
+  isFactoryMr(url: string): Promise<boolean>;
+  /** The MR's facts for the approval (a read, never a merge), or why it could not be read. */
+  readMrFacts(url: string): Promise<{ facts: MergeFacts; open: boolean; draft: boolean } | { error: string }>;
+  /** Merges at exactly `head`, the commit the person saw. */
+  mergeMr(url: string, head: string): Promise<{ ok: true } | { ok: false; note: string }>;
+  /** The on-screen approval a merge waits for. */
+  mergeApproval: MergeApproval;
   setTimeout(fn: () => void, ms: number): number;
   clearTimeout(id: number): void;
 }
@@ -110,6 +122,39 @@ export function agentMessage(prompt: string, goal: string, earlier: readonly Ear
   ].join("\n\n");
 }
 
+const NOT_FACTORY_MR = "That MR was not opened by a Factory run of this project, so the Controller will not merge it.";
+const MR_CLOSED = "That MR is already closed or merged.";
+const MR_DRAFT = "That MR is still a draft. Review it, mark it ready for review, then run the merge again.";
+const WAITING_FOR_APPROVAL = "Waiting for your approval.";
+const DECLINED_MERGE = "You declined the merge. Nothing was merged.";
+const MERGE_EXPIRED = "The merge was not approved within 15 minutes. Nothing was merged.";
+
+/**
+ * One merge step: only an MR a Factory run of this project opened, only while Settings allows it, only open and not a
+ * draft, and only after a person approves it on the Controller screen. The merge is bound to the head commit the
+ * approval showed. A decline or an expiry is `declined` (the run ends, no new plan); Stop is a plain stop.
+ */
+async function mergeStep(d: TargetDeps, url: string, signal: AbortSignal, step: StepContext | undefined): Promise<StepOutcome> {
+  const progress = step?.progress ?? noProgress;
+  const provider = mrProviderOf(url);
+  if (provider === null) return failed(NOT_AN_MR_URL);
+  if (!d.mergeAllowed()[provider]) return failed(`Merge MR / PR is off in Settings → Repositories for ${PROVIDER_NAME[provider]}: turn it on there first.`);
+  if (signal.aborted) return failed(STOPPED);
+  if (!(await d.isFactoryMr(url))) return failed(NOT_FACTORY_MR);
+  const read = await d.readMrFacts(url);
+  if (signal.aborted) return failed(STOPPED);
+  if ("error" in read) return failed(read.error);
+  if (!read.open) return failed(MR_CLOSED);
+  if (read.draft) return failed(MR_DRAFT);
+  progress({ note: WAITING_FOR_APPROVAL });
+  const answer = await d.mergeApproval.ask(read.facts, signal);
+  if (answer === "stopped") return failed(STOPPED);
+  if (answer !== "merge") return { ok: false, declined: true, note: answer === "decline" ? DECLINED_MERGE : MERGE_EXPIRED, runId: null, costUsd: null };
+  progress({ note: "Merging…" });
+  const merged = await d.mergeMr(url, read.facts.head);
+  return merged.ok ? { ok: true, note: "Merged.", runId: null, costUsd: null } : failed(merged.note);
+}
+
 function failed(note: string, runId: string | null = null): StepOutcome {
   return { ok: false, note, runId, costUsd: null };
 }
@@ -132,6 +177,8 @@ export function createStartTarget(d: TargetDeps): (target: RunTarget, signal: Ab
 async function startTarget(d: TargetDeps, target: RunTarget, signal: AbortSignal, step?: StepContext): Promise<StepOutcome> {
   if (signal.aborted) return failed(STOPPED);
   if (target.kind === "agent") return agentStep(d.agentChat, agentMessage(target.prompt, step?.goal ?? "", step?.earlier ?? []), step?.budgetUsd ?? 0, signal, step);
+  // A merge runs no command, so it needs no Factory approval; it is dispatched here so it never reaches the Factory runs below.
+  if (target.kind === "merge") return mergeStep(d, target.url, signal, step);
   if (target.kind === "task") {
     const r = await d.runTask(target.taskId, signal);
     return { ok: r.ok, note: r.summary, runId: null, costUsd: r.costUsd ?? null };
@@ -155,8 +202,6 @@ async function startTarget(d: TargetDeps, target: RunTarget, signal: AbortSignal
       return { runId: r.runIds[0] };
     });
   }
-  // NOTE: a merge step is run by mergeStep (Task 4); until then it must never fall through to the free-text Factory run below.
-  if (target.kind === "merge") return failed("Merging from the Controller is not available in this build.");
   const { title, body } = target;
   return waitFor(d, signal, async () => {
     const r = await d.startTextRun(d.projectRoot, title, body);

@@ -60,14 +60,26 @@ test("only controller-host.ts imports the shell runtime or a host file", () => {
   }
 });
 
-test("no engine file approves a loop, ships, merges or touches a permission", () => {
+// `/kb/loop/ship-status` is a read (the MR's CI state, shown in a merge approval); `/kb/loop/ship` itself is never named.
+test("no engine file approves a loop, ships or touches a permission", () => {
   for (const [name, text] of sources) {
     assert.doesNotMatch(
       text,
-      /\bapproveLoop\b|\bapproveStage\b|loop_approve_|\bshipHeldRun\b|\/kb\/loop\/ship|\/auth\/me\/secrets|workspace-trust|tool-approvals|loadOrCreateFactoryLoop/,
+      /\bapproveLoop\b|\bapproveStage\b|loop_approve_|\bshipHeldRun\b|\/kb\/loop\/ship(?!-status)|\/auth\/me\/secrets|workspace-trust|tool-approvals|loadOrCreateFactoryLoop/,
       name,
     );
   }
+});
+
+// The Controller is the only thing that merges, and only through merge-host.ts: a merge step asks for a person's approval
+// (merge-approval.ts) and then calls the core's merge route once. No other engine file names the route.
+test("only merge-host.ts names the merge route", () => {
+  for (const [name, text] of sources) {
+    if (name === "merge-host.ts") continue;
+    assert.doesNotMatch(text, /\/kb\/loop\/merge/, name);
+  }
+  const host = sources.find(([name]) => name === "merge-host.ts")[1];
+  assert.match(host, /\/kb\/loop\/merge/);
 });
 
 // An agent step's Chat turn asks for approvals (the Chat's normal Ask mode). Only the host names the mode and the
@@ -101,7 +113,8 @@ test("the core paths and host commands the engine names are a fixed list", () =>
     [...all.matchAll(/\b(?:host|invokeHost)(?:<[^>]*>)?\(\s*["']([a-z_]+)["']/g)].map((m) => m[1]),
   );
   // The GETs read what the Chat "/" menu, Library and provider settings show: skills, MCP servers and provider tools.
-  assert.deepEqual([...paths].sort(), ["/auth/me/mcp-plugins", "/auth/me/prefs", "/kb/agent/catalog", "/kb/loop/agent-run", "/kb/providers/catalog", "/kb/routing-tiers"]);
+  // /kb/loop/merge and /kb/loop/ship-status belong to the merge step (merge-host.ts): the approved merge, and the MR's CI state.
+  assert.deepEqual([...paths].sort(), ["/auth/me/mcp-plugins", "/auth/me/prefs", "/kb/agent/catalog", "/kb/loop/agent-run", "/kb/loop/merge", "/kb/loop/ship-status", "/kb/providers/catalog", "/kb/routing-tiers"]);
   assert.deepEqual([...commands].sort(), ["get_prefs", "loop_work_root", "set_prefs"]);
 });
 

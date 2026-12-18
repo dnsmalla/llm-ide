@@ -45,6 +45,8 @@ import { revertChanges, type RevertResult } from "./revert.ts";
 import { planOnce, verifyOnce, type ReadList } from "./planner.ts";
 import { runController, type ControllerDeps, type PlanReply } from "./run.ts";
 import { createStartTarget, type AgentChat, type AgentChatView } from "./targets.ts";
+import { createMergeApprovals, type MergeFacts } from "./merge-approval.ts";
+import { createMergeHost } from "./merge-host.ts";
 import { onControllerRunFinished, setControllerBusy } from "./signals.ts";
 
 export { controllerBusy, noteControllerRunFinished } from "./signals.ts";
@@ -248,7 +250,25 @@ function agentChatFor(projectRoot: string): AgentChat {
   };
 }
 
+/** The one pending merge approval (the Controller runs one step at a time); the screen reads and answers it. */
+const mergeApprovals = createMergeApprovals({ setTimeout: (fn, ms) => window.setTimeout(fn, ms), clearTimeout: (id) => window.clearTimeout(id) });
+
+/** The facts a running merge step is waiting for the person to approve, or null. */
+export function controllerMergePending(): MergeFacts | null {
+  return mergeApprovals.pending();
+}
+
+/** The person's answer on the Controller screen: Merge or Don't merge. Ignored when nothing is pending. */
+export function answerControllerMerge(answer: "merge" | "decline"): void {
+  mergeApprovals.answer(answer);
+}
+
+export function subscribeControllerMerge(listener: () => void): () => void {
+  return mergeApprovals.subscribe(listener);
+}
+
 function startTargetFor(projectRoot: string, fs: FsApi): ControllerDeps["startTarget"] {
+  const merge = createMergeHost({ fs, requestRaw: (path, init) => core.requestRaw(path, init) });
   return createStartTarget({
     projectRoot,
     agentChat: agentChatFor(projectRoot),
@@ -279,6 +299,11 @@ function startTargetFor(projectRoot: string, fs: FsApi): ControllerDeps["startTa
       signal,
       log: () => undefined,
     }),
+    mergeAllowed: mergeAllowedNow,
+    isFactoryMr: merge.isFactoryMr,
+    readMrFacts: merge.readMrFacts,
+    mergeMr: merge.mergeMr,
+    mergeApproval: mergeApprovals.approval,
     setTimeout: (fn, ms) => window.setTimeout(fn, ms),
     clearTimeout: (id) => window.clearTimeout(id),
   });

@@ -745,3 +745,38 @@ test("a save that fails before the goal check, before a re-plan call or while th
     assert.deepEqual(d.writes, [], name);
   }
 });
+
+const mergeStepOf = (url = "https://github.com/o/r/pull/5") => ({ type: "run", title: "Merge", target: { kind: "merge", url } });
+/** The fake deps with Settings → Repositories → Merge MR / PR switched on, as the plan check needs it. */
+const withMergeOn = (d) => { d.world = async () => ({ ...WORLD, mergeAllowed: { github: true, gitlab: true } }); return d; };
+
+test("merge: a declined step ends the run as stopped, the planner is asked only once, and no later step runs", async () => {
+  const d = withMergeOn(deps({
+    plans: [plan(mergeStepOf(), runLoop(testLoopId)), { summary: "another way", steps: [dataStep("k.x", 1)] }],
+    outcomes: [{ ok: false, declined: true, note: "You declined the merge. Nothing was merged." }],
+  }));
+  const r = await runController(input(), d);
+  assert.equal(r.status, "stopped");
+  assert.match(r.summary, /declined the merge/);
+  assert.equal(d.planCalls.length, 1, "a decline is a decision: no new plan is asked for");
+  assert.equal(d.started.length, 1, "the step after it never runs");
+  assert.deepEqual(r.steps.map((s) => s.status), ["failed", "notRun"]);
+});
+
+test("merge: a merge that failed without being declined is re-planned like any other failure", async () => {
+  const d = withMergeOn(deps({
+    plans: [plan(mergeStepOf()), { summary: "retry", steps: [dataStep("k.x", 1)] }],
+    outcomes: [{ ok: false, note: "The MR changed after you approved it; run the merge again." }],
+  }));
+  const r = await runController(input(), d);
+  assert.equal(d.planCalls.length, 2);
+  assert.notEqual(r.status, "stopped");
+});
+
+test("merge: Stop wins over a decline: a run stopped while a step is declined ends as the stop", async () => {
+  const ac = new AbortController();
+  const d = withMergeOn(deps({ plans: [plan(mergeStepOf())], outcomes: [{ ok: false, declined: true, note: "x" }], onStart: () => ac.abort() }));
+  const r = await runController({ ...input(), signal: ac.signal }, d);
+  assert.equal(r.status, "stopped");
+  assert.equal(d.planCalls.length, 1);
+});
