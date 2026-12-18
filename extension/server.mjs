@@ -448,6 +448,9 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //          feature_disabled with doc_gen off. Request and response shapes are unchanged.
 //   v146 — additive (no new route). POST /kb/loop/ship-status comments gain `bot` (true for an integration: GitHub
 //          user.type Bot or a [bot] login, GitLab author.bot), so the Factory restarts a run only for a person's comment.
+//          Also additive, no version bump (clients default a missing value to 'unknown'): each ShipStatus gains
+//          `mergeable: 'yes' | 'no' | 'unknown'`, read from the PR/MR the status already fetches (no extra request);
+//          a closed or merged PR/MR, or one the provider has not computed yet, is 'unknown', never 'no'.
 //   v145 — additive (no new route). POST /kb/connect-github-issues takes an optional `provider` (github, the default,
 //          or gitlab): gitlab imports a gitlab.com project's issues (nested groups, the vault gitlab.token) through
 //          the same paging, caps and replace-on-exhaust rules, and answers GITLAB_INDEX_FAILED on an error. GET

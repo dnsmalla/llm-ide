@@ -11,7 +11,7 @@ import { isRecord } from "../../kit/src/decode.ts";
 export type Column = "inbox" | "needsDecision" | "working" | "needsYou" | "readyToShip" | "shipped" | "done";
 
 export interface ShipComment { author: string; body: string; at: string; /** Posted by an integration, not a person. */ bot?: boolean }
-export interface ShipStatus { url: string; state: "open" | "merged" | "closed"; ci: "none" | "pending" | "success" | "failed"; ciSummary: string | null; comments: ShipComment[]; /** The MR's commits, oldest first; absent when the provider list could not be read. */ commits?: { sha: string }[] }
+export interface ShipStatus { url: string; state: "open" | "merged" | "closed"; ci: "none" | "pending" | "success" | "failed"; ciSummary: string | null; /** Whether the provider says this can merge without conflicts; "unknown" while closed/merged or not yet computed. */ mergeable: "yes" | "no" | "unknown"; comments: ShipComment[]; /** The MR's commits, oldest first; absent when the provider list could not be read. */ commits?: { sha: string }[] }
 export interface LoopbackFacts { rounds: number; maxRounds: number; reason: "tests" | "review" | "limit" | "nochange" | "baseline" | "protected"; findings: string }
 /** The factory fields of one run record, as `decodeRunRecordFacts` reads them. */
 export interface RunRecordFacts {
@@ -49,6 +49,7 @@ export const NOTE = {
   statusUnavailable: "status unavailable", ciFailed: "CI failed", newComments: "New review comments",
   ciFailedAndComments: "CI failed, new review comments", closedUnmerged: "Closed without merge", ciRunning: "CI running",
   failed: "Failed", stopped: "Stopped", error: "Error", blocked: "Blocked", notShipped: "Not shipped", noChange: "No change needed", awaitingReview: "Awaiting your review",
+  conflict: "Merge conflict",
   continuingAutomatically: "Continuing automatically…", stoppedNoMr: "Stopped, no MR opened",
 } as const;
 
@@ -173,6 +174,9 @@ export function columnFor(f: ItemFacts): { column: Column; note: string | null }
     if (!s) return { column: f.lastKnownColumn ?? "shipped", note: null };
     if (s.state === "merged") return { column: "done", note: null };
     if (s.state === "closed") return { column: "needsYou", note: NOTE.closedUnmerged };
+    // Nothing can merge while this holds, whatever CI or comments say, so it is checked first — including an MR that
+    // already looked "shipped": another MR merging later can turn a clean one into a conflict at any later poll.
+    if (s.mergeable === "no") return { column: "needsYou", note: NOTE.conflict };
     const ciFailed = s.ci === "failed";
     const hasComments = s.comments.length > 0;
     if (ciFailed && hasComments) return { column: "needsYou", note: NOTE.ciFailedAndComments };

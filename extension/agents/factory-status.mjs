@@ -92,6 +92,30 @@ async function commitList(fetchFn, url, headers, key, newestFirst) {
 
 const summary = (prefix, names) => `${prefix}: ${names.slice(0, MAX_SUMMARY_NAMES).join(', ') || 'unnamed'}`.slice(0, MAX_SUMMARY_CHARS);
 
+/**
+ * Whether the PR can merge without conflicts: 'yes' | 'no' | 'unknown'. GitHub computes this in the background, so a
+ * fresh PR often answers `mergeable: null` for a few seconds; that, and a closed/merged PR (the field goes stale), are
+ * both 'unknown' rather than a false 'no'.
+ */
+function githubMergeable(data) {
+  if (data?.state !== 'open') return 'unknown';
+  if (data?.mergeable === true) return 'yes';
+  if (data?.mergeable === false || data?.mergeable_state === 'dirty') return 'no';
+  return 'unknown';
+}
+
+/** As `githubMergeable`, for a GitLab MR. `detailed_merge_status` (if present) wins over the older `merge_status`. */
+function gitlabMergeable(data) {
+  if (data?.state !== 'opened') return 'unknown';
+  const detailed = typeof data?.detailed_merge_status === 'string' ? data.detailed_merge_status : null;
+  if (detailed === 'conflict') return 'no';
+  if (detailed === 'mergeable') return 'yes';
+  const legacy = typeof data?.merge_status === 'string' ? data.merge_status : null;
+  if (legacy === 'cannot_be_merged') return 'no';
+  if (legacy === 'can_be_merged') return 'yes';
+  return 'unknown';
+}
+
 function githubCi(checks, status) {
   const runs = asArray(checks?.check_runs);
   const statuses = asArray(status?.statuses);
@@ -133,7 +157,7 @@ async function pollGithubPr(pr, since, token) {
     // Integrations (coverage, Sonar, Renovate) comment on every PR; the Factory must not treat them as a person's review.
     bot: c?.user?.type === 'Bot' || (typeof c?.user?.login === 'string' && c.user.login.endsWith('[bot]')),
   }));
-  return { state, ...githubCi(checks, status), comments: newComments(rows, since), ...(commits ? { commits } : {}) };
+  return { state, ...githubCi(checks, status), mergeable: githubMergeable(data), comments: newComments(rows, since), ...(commits ? { commits } : {}) };
 }
 
 async function pollGitlabMr(mr, since, token) {
@@ -165,7 +189,7 @@ async function pollGitlabMr(mr, since, token) {
   const rows = asArray(notes)
     .filter((n) => n?.system === false)
     .map((n) => ({ author: typeof n?.author?.username === 'string' ? n.author.username : '', body: n?.body, at: n?.created_at, bot: n?.author?.bot === true }));
-  return { state, ci, ciSummary, comments: newComments(rows, since), ...(commits ? { commits } : {}) };
+  return { state, ci, ciSummary, mergeable: gitlabMergeable(data), comments: newComments(rows, since), ...(commits ? { commits } : {}) };
 }
 
 /**
@@ -173,8 +197,10 @@ async function pollGitlabMr(mr, since, token) {
  * @param {string} url the PR/MR web URL
  * @param {{ since?: string|null, creds?: { github?: { token?: string }, gitlab?: { token?: string } } }} [opts]
  * @returns {Promise<{ url: string, state: 'open'|'merged'|'closed', ci: 'none'|'pending'|'success'|'failed',
- *   ciSummary: string|null, comments: { author: string, body: string, at: string }[],
- *   commits?: { sha: string }[] }>} commits: the MR's first 100, oldest first; absent when the list could not be read
+ *   ciSummary: string|null, mergeable: 'yes'|'no'|'unknown', comments: { author: string, body: string, at: string }[],
+ *   commits?: { sha: string }[] }>} mergeable: whether the provider says it can merge without conflicts ('unknown'
+ *   while a closed/merged PR, or before GitHub has computed it); commits: the MR's first 100, oldest first; absent
+ *   when the list could not be read
  * @throws {ShipStatusError} code provider_error | unauthorized | unsupported_url
  */
 export async function pollRequest(url, { since = null, creds = {} } = {}) {

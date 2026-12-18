@@ -76,6 +76,9 @@ export function actionsFor(column: Column, note: string | null, process: { intak
       if (note === NOTE.awaitingReview) return ["approve", "requestChanges", "openDiff", "discard"];
       if (note === NOTE.stoppedNoMr) return ["openDiff", "rerun", "discard"];
       if (note === NOTE.notShipped) return ["rerun", "openDiff", "discard"];
+      // Resume would re-run the Loop in the same stale worktree/branch, which cannot fix a conflict against a base
+      // that has since moved on: offer only what can actually help.
+      if (note === NOTE.conflict) return ["openRequest", "openDiff", "discard"];
       return ["resume", "openDiff", "discard"];
     case "readyToShip": return ["openDiff", "ship", "discard"];
     case "shipped": return ["openRequest", "openDiff"];
@@ -83,10 +86,13 @@ export function actionsFor(column: Column, note: string | null, process: { intak
   }
 }
 
-/** Done cards are link-only, except when the MR needs the user (CI failed or new review comments): without Send back
- * and Open diff such a card would say it needs the user yet offer no way to act. Discard stays out on purpose. */
-function doneActions(note: string | null): CardAction[] {
-  return note === NOTE.ciFailed || note === NOTE.newComments || note === NOTE.ciFailedAndComments ? ["sendBack", "openDiff"] : [];
+/** Done cards are link-only, except when the MR needs the user: without Send back and Open diff such a card would say
+ * it needs the user yet offer no way to act. A conflict only adds Open diff — never Send back, since the run's
+ * worktree is pinned to its old base commit and the agent has no git tool to rebase it — but Send back for an
+ * unrelated CI failure or review comment stays even when the same MR also conflicts. Discard stays out on purpose. */
+function doneActions(note: string | null, s: ShipStatus | null): CardAction[] {
+  if (s && (s.ci === "failed" || s.comments.length > 0)) return ["sendBack", "openDiff"];
+  return note === NOTE.conflict ? ["openDiff"] : [];
 }
 
 export const LANE_BACKLOG = "backlog";
@@ -210,7 +216,7 @@ export function buildBoard(items: readonly WorkItemRecord[], facts: ReadonlyMap<
     const f = facts.get(item.key) ?? EMPTY_FACTS;
     const lane = laneFor(column, f, steps);
     const request = lane === LANE_DONE ? requestLink(f.lastRecord?.ship?.url ?? null) : null;
-    board[column].push({ key: item.key, title: item.title, source: item.source, note, lane, ...(lane === LANE_DONE ? { request } : {}), status: COLUMN_LABELS[column], ...(lane === LANE_DONE && (column === "shipped" || column === "done") ? { result: { word: COLUMN_LABELS[column], tone: "ok" as const } } : {}), progress: f.live?.progress && f.live.progress.stageCount > 0 ? Math.min(1, (f.live.progress.stageIndex + 1) / f.live.progress.stageCount) : null, actions: lane === LANE_DONE ? doneActions(note) : actionsFor(column, note, process), costUsd: f.lastRecord?.costUsd ?? null, durationSeconds: f.lastRecord?.durationSeconds ?? null, progressLabel: f.live?.progress ? progressLabel(f.live.progress, nowMs) : null, lastLine: f.live?.log.at(-1) ?? null, verdict: f.lastRecord?.verdict ?? null, changed: f.lastRecord?.changed ?? null, test: f.lastRecord?.test ?? null, failingStage: f.lastRecord?.failingStage ?? null, readiness: column === "needsDecision" ? f.lastRecord?.readiness ?? null : null, notShipped: note === NOTE.notShipped ? f.lastRecord?.autoShipBlocked ?? null : null, shipOverride: f.lastRecord?.ship?.secretOverride ?? null, ...(note === NOTE.stoppedNoMr ? { loopback: f.lastRecord?.loopback ?? null } : {}), ...(f.lastRecord?.stepReviews ? { stepReviews: f.lastRecord.stepReviews } : {}) });
+    board[column].push({ key: item.key, title: item.title, source: item.source, note, lane, ...(lane === LANE_DONE ? { request } : {}), status: COLUMN_LABELS[column], ...(lane === LANE_DONE && (column === "shipped" || column === "done") ? { result: { word: COLUMN_LABELS[column], tone: "ok" as const } } : {}), progress: f.live?.progress && f.live.progress.stageCount > 0 ? Math.min(1, (f.live.progress.stageIndex + 1) / f.live.progress.stageCount) : null, actions: lane === LANE_DONE ? doneActions(note, f.ship) : actionsFor(column, note, process), costUsd: f.lastRecord?.costUsd ?? null, durationSeconds: f.lastRecord?.durationSeconds ?? null, progressLabel: f.live?.progress ? progressLabel(f.live.progress, nowMs) : null, lastLine: f.live?.log.at(-1) ?? null, verdict: f.lastRecord?.verdict ?? null, changed: f.lastRecord?.changed ?? null, test: f.lastRecord?.test ?? null, failingStage: f.lastRecord?.failingStage ?? null, readiness: column === "needsDecision" ? f.lastRecord?.readiness ?? null : null, notShipped: note === NOTE.notShipped ? f.lastRecord?.autoShipBlocked ?? null : null, shipOverride: f.lastRecord?.ship?.secretOverride ?? null, ...(note === NOTE.stoppedNoMr ? { loopback: f.lastRecord?.loopback ?? null } : {}), ...(f.lastRecord?.stepReviews ? { stepReviews: f.lastRecord.stepReviews } : {}) });
   }
   return board;
 }

@@ -200,7 +200,7 @@ import { actionsFor } from "../board-model.ts";
 const DONE_RUN = { id: "r1", loopId: "L1", loopName: "Refactor", startedAt: "2026-01-01T00:00:00.000Z", durationSeconds: 5, iterationsUsed: 1, statusCode: "success", statusSummary: "Passed.", trigger: "manual" };
 const MR_URL = "https://gitlab.com/g/p/-/merge_requests/7";
 const withShip = { worktree: { runId: "w1", branch: "b", baseCommit: "c", repo: "" }, ship: { provider: "gitlab", url: MR_URL, commit: "c0ffee", reused: false } };
-const st = (state) => ({ url: MR_URL, state, ci: "none", ciSummary: null, comments: [] });
+const st = (state, over = {}) => ({ url: MR_URL, state, ci: "none", ciSummary: null, mergeable: "yes", comments: [], ...over });
 const doneView = (done, checkOnly = false, run = DONE_RUN) => loopRunCardView({ run, record: null, steps: ["A"], held: null, done, checkOnly, now: Date.parse(run.startedAt) });
 
 test("doneState: only finished runs have one", () => {
@@ -215,6 +215,17 @@ test("doneState: MR open / unknown / error keep the card, merged and closed foll
   assert.deepEqual(doneState(DONE_RUN, withShip, null, st("open")), { kind: "mrOpen", url: MR_URL });
   assert.deepEqual(doneState(DONE_RUN, withShip, null, st("merged")), { kind: "mrMerged" });
   assert.deepEqual(doneState(DONE_RUN, withShip, null, st("closed")), { kind: "mrClosed" });
+});
+
+test("doneState: an open MR that now conflicts says so; unknown is not a conflict; merged and closed win", () => {
+  assert.deepEqual(doneState(DONE_RUN, withShip, null, st("open", { mergeable: "no" })), { kind: "mrOpen", url: MR_URL, conflict: true });
+  assert.deepEqual(doneState(DONE_RUN, withShip, null, st("open", { mergeable: "unknown" })), { kind: "mrOpen", url: MR_URL });
+  assert.deepEqual(doneState(DONE_RUN, withShip, null, st("merged", { mergeable: "no" })), { kind: "mrMerged" });
+  assert.deepEqual(doneState(DONE_RUN, withShip, null, st("closed", { mergeable: "no" })), { kind: "mrClosed" });
+  const view = doneView({ kind: "mrOpen", url: MR_URL, conflict: true });
+  assert.deepEqual(view.request, { label: "Merge conflict" });
+  assert.match(view.note, /can no longer merge/);
+  assert.deepEqual(view.actions, ["openRequest", "openLog"]);
 });
 
 test("doneState: no MR in the record is noMr; held shipped or superseded runs are finished", () => {

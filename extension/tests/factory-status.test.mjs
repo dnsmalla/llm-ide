@@ -90,7 +90,7 @@ test('github: merged PR with failing check returns merged and failed', async () 
     const url = 'https://github.com/o/r/pull/8';
     const out = await pollRequest(url, { since: '2026-11-01T00:00:00Z', creds: { github: { token: 'ghp_test_token_1234567890' } } });
     assert.deepEqual(out, {
-      url, state: 'merged', ci: 'failed', ciSummary: 'Failed checks: test',
+      url, state: 'merged', ci: 'failed', ciSummary: 'Failed checks: test', mergeable: 'unknown',
       comments: [
         { author: 'carol', body: 'nit: typo', at: '2026-11-02T08:00:00Z', bot: false },
         { author: 'alice', body: 'please rename', at: '2026-11-03T09:00:00Z', bot: false },
@@ -119,7 +119,7 @@ test('gitlab: open MR with failed pipeline and one new note since returns one co
     const url = 'https://gitlab.com/g/sub/p/-/merge_requests/5';
     const out = await pollRequest(url, { since: '2026-11-01T00:00:00Z', creds: { gitlab: { token: 'glpat_test_token_12345' } } });
     assert.deepEqual(out, {
-      url, state: 'open', ci: 'failed', ciSummary: 'Failed jobs: unit',
+      url, state: 'open', ci: 'failed', ciSummary: 'Failed jobs: unit', mergeable: 'unknown',
       comments: [{ author: 'rev', body: 'new review note', at: '2026-11-02T10:00:00Z', bot: false }, { author: 'project_123_bot', body: 'coverage 81%', at: '2026-11-02T10:30:00Z', bot: true }],
     });
     assert.ok(seen.every((s) => s.url.startsWith(`${base}/`)), 'gitlab.com with the encoded project path only');
@@ -145,6 +145,62 @@ test('comments are the newest 20 and each body is cut at 4000 characters', async
     assert.equal(out.comments.length, 20);
     assert.ok(out.comments[0].body.startsWith('5x'), 'the 5 oldest are dropped');
     assert.ok(out.comments.every((c) => c.body.length === 4000));
+  } finally { _setPinnedFetchForTests(null); }
+});
+
+test('github: mergeable is read from the PR itself, with no extra request', async () => {
+  const base = 'https://api.github.com/repos/o/r';
+  const answer = (extra) => () => json(200, { state: 'open', merged: false, head: { sha: SHA }, ...extra });
+  const fixed = {
+    [`${base}/commits/${SHA}/check-runs`]: () => json(200, { check_runs: [] }),
+    [`${base}/commits/${SHA}/status`]: () => json(200, { statuses: [] }),
+    [`${base}/issues/8/comments`]: () => json(200, []),
+    [`${base}/pulls/8/comments`]: () => json(200, []),
+    [`${base}/pulls/8/commits`]: () => json(200, []),
+  };
+  const cases = [
+    [{ mergeable: true }, 'yes'],
+    [{ mergeable: false, mergeable_state: 'dirty' }, 'no'],
+    [{ mergeable: false }, 'no'],
+    [{ mergeable: null }, 'unknown'],
+    [{}, 'unknown'],
+  ];
+  for (const [extra, want] of cases) {
+    const seen = fakeProvider({ [`${base}/pulls/8`]: answer(extra), ...fixed });
+    try {
+      const out = await pollRequest('https://github.com/o/r/pull/8');
+      assert.equal(out.mergeable, want, JSON.stringify(extra));
+      assert.equal(seen.length, 6, 'mergeable costs no extra request');
+    } finally { _setPinnedFetchForTests(null); }
+  }
+  // A merged PR often still answers mergeable: null; that must never read as a conflict.
+  const merged = fakeProvider({ [`${base}/pulls/8`]: () => json(200, { state: 'closed', merged: true, head: { sha: SHA }, mergeable: null }), ...fixed });
+  try {
+    assert.equal((await pollRequest('https://github.com/o/r/pull/8')).mergeable, 'unknown');
+  } finally { _setPinnedFetchForTests(null); merged.length = 0; }
+});
+
+test('gitlab: mergeable prefers detailed_merge_status over the legacy merge_status', async () => {
+  const base = 'https://gitlab.com/api/v4/projects/g%2Fp';
+  const answer = (extra) => () => json(200, { state: 'opened', head_pipeline: null, ...extra });
+  const notes = { [`${base}/merge_requests/5/notes`]: () => json(200, []) };
+  const cases = [
+    [{ detailed_merge_status: 'conflict', merge_status: 'can_be_merged' }, 'no', 'the newer field wins'],
+    [{ detailed_merge_status: 'mergeable' }, 'yes'],
+    [{ detailed_merge_status: 'ci_still_running' }, 'unknown'],
+    [{ merge_status: 'cannot_be_merged' }, 'no', 'the legacy field alone'],
+    [{ merge_status: 'can_be_merged' }, 'yes'],
+    [{}, 'unknown'],
+  ];
+  for (const [extra, want, label] of cases) {
+    fakeProvider({ [`${base}/merge_requests/5`]: answer(extra), ...notes });
+    try {
+      assert.equal((await pollRequest('https://gitlab.com/g/p/-/merge_requests/5')).mergeable, want, label ?? JSON.stringify(extra));
+    } finally { _setPinnedFetchForTests(null); }
+  }
+  fakeProvider({ [`${base}/merge_requests/5`]: () => json(200, { state: 'merged', detailed_merge_status: 'conflict' }), ...notes });
+  try {
+    assert.equal((await pollRequest('https://gitlab.com/g/p/-/merge_requests/5')).mergeable, 'unknown', 'a merged MR is never read as conflicted');
   } finally { _setPinnedFetchForTests(null); }
 });
 

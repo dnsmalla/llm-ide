@@ -95,6 +95,7 @@ test("decodeShipResults keeps valid statuses and turns errors and bad shapes int
   const m = decodeShipResults({ results: [good, { url: "https://gitlab.com/a/b/-/merge_requests/2", error: "unauthorized" }, { url: "https://github.com/a/b/pull/3", state: "weird", ci: "none" }, "junk"] });
   assert.equal(m.get(good.url).ci, "failed");
   assert.equal(m.get(good.url).ciSummary, "x failed");
+  assert.equal(m.get(good.url).mergeable, "unknown", "missing from the route's answer, never a false no");
   assert.equal(m.get(good.url).comments.length, 1);
   assert.equal(m.get(good.url).comments[0].body.length, 4000);
   assert.equal(m.get("https://gitlab.com/a/b/-/merge_requests/2"), "error");
@@ -410,6 +411,15 @@ test("decodeShipResults keeps a valid commit list and drops non-sha rows", () =>
   assert.equal("commits" in none.get(url), false);
 });
 
+test("decodeShipResults keeps a valid mergeable value and falls back to unknown, never a false no", () => {
+  const url = "https://github.com/a/b/pull/1";
+  const row = (mergeable) => ({ url, state: "open", ci: "none", comments: [], ...(mergeable === undefined ? {} : { mergeable }) });
+  assert.equal(decodeShipResults({ results: [row("no")] }).get(url).mergeable, "no");
+  assert.equal(decodeShipResults({ results: [row("yes")] }).get(url).mergeable, "yes");
+  assert.equal(decodeShipResults({ results: [row("maybe")] }).get(url).mergeable, "unknown", "an unknown provider string");
+  assert.equal(decodeShipResults({ results: [row(undefined)] }).get(url).mergeable, "unknown", "missing field, e.g. an older core");
+});
+
 test("foreignCommits are the SHAs after the loop's own commit; unknown own commit or rewritten history posts nothing", () => {
   const [a, b, c] = ["a", "b", "c"].map((x) => x.repeat(40));
   assert.deepEqual(foreignCommits(a, [{ sha: a }, { sha: b }, { sha: c }]), [b, c]);
@@ -504,6 +514,26 @@ test("Done means an MR exists: finished work without one stays in its last step 
   assert.deepEqual(cards("Backlog").map((c) => c.key), ["issue:x"]);
   assert.ok(![...lanes.flatMap((l) => l.cards)].some((c) => c.key === "issue:m"), "merged leaves the board");
   assert.equal(boardSummary(lanes, 0), "1 in backlog · 0 running · 4 need you · 3 waiting to merge");
+});
+
+test("a conflicting MR keeps Open diff, never gains Send back for the conflict, and keeps Send back for a CI failure it also has", () => {
+  const steps = ["Plan", "Implement", "Verify", "Review"];
+  const url = (n) => `https://github.com/a/b/pull/${n}`;
+  const withMr = (id, n, st) => ({ ...EMPTY_FACTS, lastRecord: { ...rec(id, { lastStage: "Review gate" }), ship: { provider: "github", url: url(n) } }, ship: { url: url(n), state: "open", ci: "success", ciSummary: null, mergeable: "yes", comments: [], ...st } });
+  const facts = new Map([
+    ["issue:a", withMr("ra", 1, { mergeable: "no" })],
+    ["issue:b", withMr("rb", 2, { mergeable: "no", ci: "failed" })],
+    ["issue:c", withMr("rc", 3, { mergeable: "unknown" })],
+  ]);
+  const items = [...facts.keys()].map((k) => item(k, { runIds: ["r" + k.slice(-1)] }));
+  const lanes = buildLanes(buildBoard(items, facts, Date.now(), { steps }), steps);
+  const done = lanes.find((l) => l.label === "Done").cards;
+  const by = (k) => done.find((c) => c.key === k);
+  assert.deepEqual(by("issue:a").actions, ["openDiff"], "a conflict alone is never a card with no button");
+  assert.equal(by("issue:a").note, NOTE.conflict);
+  assert.deepEqual(by("issue:b").actions, ["sendBack", "openDiff"], "the CI failure still has its Send back");
+  assert.deepEqual(by("issue:c").actions, [], "unknown is not a conflict");
+  assert.ok(!actionsFor("needsYou", NOTE.conflict).includes("resume"), "Resume cannot fix a conflict in the old worktree");
 });
 
 test("requestLink labels an MR from its URL and refuses unsafe ones", () => {

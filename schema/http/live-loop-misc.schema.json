@@ -748,6 +748,16 @@
                     ],
                     "x-optional": true
                   },
+                  "mergeable": {
+                    "type": "string",
+                    "enum": [
+                      "yes",
+                      "no",
+                      "unknown"
+                    ],
+                    "x-optional": true,
+                    "description": "Whether the provider says this can merge without conflicts; unknown while closed/merged or not yet computed"
+                  },
                   "commits": {
                     "type": "array",
                     "x-optional": true,
