@@ -494,7 +494,7 @@ test("a run whose Test gaps step writes a test file still passes and reaches its
     host: async (command, args) => {
       world.hostCalls.push([command, args, world.active]);
       if (command === "loop_worktree_prepare") return { runId: args.runId, project: "/p", repo: "/p", worktree: `/p/system/loop-worktrees/${args.runId}`, branch: `factory/${args.runId}`, baseCommit: "abc1234def" };
-      if (command === "loop_changed_paths") return agentRan ? ["tests/button.test.ts"] : [];
+      if (command === "loop_changed_paths") return agentRan ? ["src/button.ts", "tests/button.test.ts"] : ["src/button.ts"];
       return null;
     },
     core: { async request(path) { if (path === "/kb/loop/agent-run") { agentRan = true; return { reply: "added a test", resultSubtype: "success", changedPaths: ["tests/button.test.ts"], createdPaths: ["tests/button.test.ts"] }; } return {}; } },
