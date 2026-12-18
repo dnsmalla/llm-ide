@@ -68,6 +68,8 @@ if [ -d "$APP" ]; then mv "$APP" "$APP.bak"; fi
 if ! ditto "$NEW" "$APP"; then
   rm -rf "$APP"
   if [ -d "$APP.bak" ]; then mv "$APP.bak" "$APP"; fi
+  # The app was quit above: reopen the restored one so the user is not left with nothing running.
+  open "$APP" || true
   echo "=== copy failed $(date); the previous app was restored ===" >>"$LOG"
   exit 1
 fi
