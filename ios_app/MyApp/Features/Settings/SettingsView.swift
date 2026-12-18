@@ -91,6 +91,8 @@ struct SettingsView: View {
                                     connection.resetStoresForNewDevice()
                                     guard talkToo else { return }
                                     await talk.connection.revokeOnHost(token: talkToken)
+                                    // A re-pair during the awaits stores a new token; clearing then would wipe that pairing.
+                                    guard talk.store.hostApiToken == talkToken else { return }
                                     talk.connection.disconnect()
                                     talk.store.clear()
                                 }
