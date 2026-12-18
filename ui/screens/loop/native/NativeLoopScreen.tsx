@@ -3,7 +3,7 @@
 import { isCheckOnlyLoop, opensMergeRequest, CHECK_ONLY_REASON } from "./check-only.ts";
 import { notifyTask } from "../../shell/notify/notify";
 import { reportUiIncident } from "../../shell/self-heal";
-import { useEffect, useMemo, useRef, useState, type ReactNode, type SetStateAction } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type SetStateAction } from "react";
 import { listen } from "@tauri-apps/api/event";
 import type { SectionProps } from "@llmide/screens/shell";
 import { COPY_SERVER_PATH_LABEL, fileManagerActionFor } from "../../shell/server-path.ts";
@@ -414,7 +414,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
     if (ship) setShipRun({ info: ship.info, item: ship.item, entry: ship.entry, passed: true, reviewedPatchId: ship.reviewedPatchId, requestProvider: null, processName: ship.processName, branchDiscard: true, mergedMr: ship.mergedMr, stepReviewNote: ship.stepReviewNote, ...(ship.diff ? { diff: ship.diff } : {}) });
   }), [projectRoot]);
 
-  const openRun = async (entry: LoopRunIndexEntry) => {
+  const openRun = useCallback(async (entry: LoopRunIndexEntry) => {
     const seq = ++openSeq.current;
     setSelectedRun(entry);
     setRunRecord(null);
@@ -423,7 +423,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
     if (seq !== openSeq.current) return;
     setRunRecord(record);
     setRunRecordLoaded(true);
-  };
+  }, [fs]);
 
   // The selected loop owns the visible log while no run is starting/running; a live run keeps its log.
   const loopLogSeenRef = useRef<string | null>(null);
@@ -440,7 +440,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
     setSelectedRun(null);
     setRunRecord(null);
     setRunRecordLoaded(false);
-  }, [runsLoaded, selectedLoopId, runs, managedActive]);
+  }, [runsLoaded, selectedLoopId, runs, managedActive, openRun]);
 
   /** Back to the live log. Nothing about the run is discarded; the journal still has it. */
   const closeRun = () => {
