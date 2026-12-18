@@ -25,6 +25,7 @@ export const ACTIVITY_KINDS = new Set([
   'sync_attention',
   'task_assigned',
   'phone_unpaired',
+  'skills_edits_set_aside',
 ]);
 
 const TITLE_CAP = 200;

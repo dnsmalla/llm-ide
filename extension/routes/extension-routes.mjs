@@ -18,6 +18,7 @@ import { config } from '../core/config.mjs';
 import { errValidation } from '../core/errors.mjs';
 import { decodeParam } from '../core/utils.mjs';
 import { authorizeAction } from '../server/route-authority.mjs';
+import { recordActivity } from '../kb/activity.mjs';
 import { classRefusal, getMember } from '../kb/members.mjs';
 import { flushWarmCliPool } from '../providers/warm-cli-pool.mjs';
 import { RESERVED_MCP_NAME } from '../llm_agent/sdk/constants.mjs';
@@ -120,6 +121,22 @@ const PREFIXES = [
 export function isExtensionRoute(url) {
   const path = String(url || '').split('?')[0];
   return EXACT_PATHS.has(path) || isCatalogRoute(path) || isWorkspaceTrustRoute(path) || PREFIXES.some((p) => path.startsWith(p));
+}
+
+/**
+ * A source update that set the user's edits aside says so in the bell too: the desktop
+ * auto-update call on app open shows that warning once, then it is gone.
+ */
+export function noteUpdateWarnings(userId, result) {
+  if (!Array.isArray(result?.warnings) || result.warnings.length === 0) return;
+  try {
+    recordActivity({
+      userId,
+      kind: 'skills_edits_set_aside',
+      title: 'Your edits in Central Skills were set aside',
+      detail: { warnings: result.warnings.join('\n') },
+    });
+  } catch { /* the update already succeeded; a missing notice must not fail it */ }
 }
 
 /**
@@ -762,6 +779,7 @@ export async function handleExtensionRoute(req, res, { db, logger, requestId }) 
     }
     const { _resetSkillLibraryCache } = await import('../llm_agent/skills/skill-library.mjs');
     _resetSkillLibraryCache();
+    noteUpdateWarnings(req.user.id, result);
     safeAudit(db, { userId: req.user.id, requestId, ip, userAgent: ua,
       action: 'llm-source.update', resource: body.id, outcome: 'success' });
     send(res, 200, result);
