@@ -1,15 +1,16 @@
 // Process-wide singletons the screens share: the core status store and the core client.
 import { createCoreClient } from "./core";
 import { createChatBinding } from "./chat-binding";
-import { coreBaseUrl, host, invokeHost, isHostAvailable, isRemoteCoreMode, setRemoteModeProvider, setSshModeProvider } from "./host";
+import { coreBaseUrl, invokeHost, isHostAvailable, isRemoteCoreMode, setRemoteModeProvider, setSshModeProvider } from "./host";
 import { createTrustGate } from "./trust-gate";
-import { createStatusStore } from "./status-store";
 import { createBusProofStore } from "./bus-proof";
-import { describeCoreErrorFor, explainCoreErrorFor } from "./core-explain";
+import { explainCoreErrorFor } from "./core-explain";
+import { coreStatusStore } from "./core-status.ts";
 import { diagnosticsLog } from "./diagnostics";
 import { createActivityStore } from "./activity-store";
 
-export const coreStatusStore = createStatusStore({ fetchStatus: () => host.coreStatus() });
+export { coreStatusStore };
+export { describeCoreError } from "./core-error.ts";
 // R-034 #12: every host command goes through invokeHost; remote mode allows only its safe subset.
 setRemoteModeProvider(() => isRemoteCoreMode(coreStatusStore.getSnapshot().status?.mode));
 setSshModeProvider(() => coreStatusStore.getSnapshot().status?.mode === "ssh");
@@ -64,11 +65,6 @@ coreStatusStore.subscribe(() => {
 function restoreRepoTokens(mode: string | undefined): void {
   if (!isHostAvailable() || mode === "remote") return;
   for (const provider of ["github", "gitlab"] as const) void invokeHost("repo_token_restore", { provider }).catch(() => undefined);
-}
-
-/** Error text for a failed core call, explained by the last known core status (see core-explain.ts). */
-export function describeCoreError(e: unknown, fallback?: string): string {
-  return describeCoreErrorFor(e, coreStatusStore.getSnapshot().status, fallback);
 }
 
 /** Like `describeCoreError`, but every shell transport code gets its own sentence and an abort returns `null` (stay silent). */
