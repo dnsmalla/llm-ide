@@ -6777,6 +6777,22 @@ export type PostKbLoopShipResponse502 = {
   };
 };
 
+/** Request parts for `POST /kb/loop/close-superseded` (schema/http/live-loop-misc.schema.json). */
+export type PostKbLoopCloseSupersededRequest = {
+  body: {
+    /** The open github.com PR or gitlab.com MR to close (at most 500 characters) */
+    url: string;
+    /** The open PR/MR of the same repository that replaces it */
+    supersededBy: string;
+  };
+};
+
+/** closed is true after the old request got its comment and was closed; false (nothing changed) when it was no longer open, its replacement is not open, or either one's source branch is not a Loop branch (factory/<run id> or loop/<slug>). */
+export type PostKbLoopCloseSupersededResponse200 = {
+  closed: boolean;
+  reason?: "not_open" | "replacement_not_open" | "not_a_loop_branch";
+};
+
 /** Request parts for `POST /kb/loop/sync-base` (schema/http/live-loop-misc.schema.json). */
 export type PostKbLoopSyncBaseRequest = {
   body: {
@@ -11112,6 +11128,12 @@ export interface ApiEndpoints {
       422: PostKbLoopShipResponse422;
       500: PostKbLoopShipResponse500;
       502: PostKbLoopShipResponse502;
+    };
+  };
+  "POST /kb/loop/close-superseded": {
+    request: PostKbLoopCloseSupersededRequest;
+    responses: {
+      200: PostKbLoopCloseSupersededResponse200;
     };
   };
   "POST /kb/loop/sync-base": {

@@ -63,7 +63,7 @@ import { verifyBusHostProof } from '../core/host-approval.mjs';
 import { getSecret, makeSecretReader } from '../server/vault.mjs';
 import { createDraftPr, assertSafeBaseBranch } from '../agents/github-pr.mjs';
 import {
-  commitAndPush, commitLintFix, createDraftMr, currentBranch, findOpenRequest, lintStyleNote, neutraliseMentions, neutraliseShipText, parseLintCommitBody, parseShipBody, parseSyncBody, scanShipText, isFactoryWorktree, isProviderWebUrl, originMatchesRepo, mergedHeadOf, fetchBase,
+  closeSuperseded, requestRef, commitAndPush, commitLintFix, createDraftMr, currentBranch, findOpenRequest, lintStyleNote, neutraliseMentions, neutraliseShipText, parseLintCommitBody, parseShipBody, parseSyncBody, scanShipText, isFactoryWorktree, isProviderWebUrl, originMatchesRepo, mergedHeadOf, fetchBase,
 } from '../agents/factory-ship.mjs';
 import { pollRequest, MAX_SHIP_STATUS_REQUESTS } from '../agents/factory-status.mjs';
 
@@ -216,6 +216,7 @@ export async function handleLoopAgentRoutes(req, res, { userId } = {}, deps = {}
   const routePath = (req.url || '').split('?')[0];
   if (req.method === 'POST' && routePath === '/kb/loop/ship-status') return handleShipStatus(req, res, userId);
   if (req.method === 'POST' && routePath === '/kb/loop/sync-base') return handleSyncBase(req, res, { userId }, deps);
+  if (req.method === 'POST' && routePath === '/kb/loop/close-superseded') return handleCloseSuperseded(req, res, { userId }, deps);
   if (req.method === 'POST' && routePath === '/kb/loop/lint-commit') return handleLintCommit(req, res, { userId }, deps);
   if (req.method === 'POST' && routePath === '/kb/loop/checks/next') return handleChecksNext(req, res, userId, deps);
   if (req.method === 'POST' && routePath === '/kb/loop/checks/result') return handleChecksResult(req, res, userId);
@@ -586,6 +587,33 @@ async function handleSyncBase(req, res, { userId } = {}, deps = {}) {
     sendJSON(res, 200, { base: `origin/${v.base}`, commit });
   } catch {
     return shipFail(res, 502, 'fetch_failed', 'The base branch could not be fetched. Check your git credentials and network.');
+  }
+  return true;
+}
+
+// POST /kb/loop/close-superseded { url, supersededBy } → { closed, reason? }.
+// The desktop closes a PR/MR whose work the Factory redid on the current base (it conflicted), after the new one is open.
+// Host proof, write authority and the push switch apply as for ship; the vaulted token is used and never returned.
+async function handleCloseSuperseded(req, res, { userId } = {}, deps = {}) {
+  if (!verifyBusHostProof(req)) return shipFail(res, 403, 'HOST_PROOF_REQUIRED', 'This route is for the desktop app only');
+  const b = parseJSON(await readBody(req, 16 * 1024));
+  const ok = (v) => typeof v === 'string' && v.length > 0 && v.length <= MAX_SHIP_STATUS_URL_CHARS;
+  if (!b || typeof b !== 'object' || !ok(b.url) || !ok(b.supersededBy)) return shipFail(res, 400, 'VALIDATION_FAILED', 'url and supersededBy are required');
+  if (enforceRouteAuthority(getDb(), req, res)) return true;
+  const decision = authorizeAction(getDb(), userId, 'external.write', { req });
+  if (!decision.ok) return shipFail(res, decision.status, decision.code, decision.message);
+  // The provider comes from the same parser closeSuperseded uses, so the token, the push switch and the host always agree.
+  const provider = requestRef(b.url)?.provider;
+  if (!provider) return shipFail(res, 400, 'VALIDATION_FAILED', 'url must be a github.com pull request or a gitlab.com merge request');
+  const pushOff = pushOffMessage(pushOffProviders(userId), provider);
+  if (pushOff) return shipFail(res, 403, 'PUSH_DISABLED', pushOff);
+  const token = getSecret(getDb(), userId, `${provider}.token`);
+  if (!token) return shipFail(res, 400, `${provider.toUpperCase()}_TOKEN_MISSING`, `Add a ${SHIP_PROVIDER_NAME[provider]} token in Settings → Built-in keys first.`);
+  try {
+    sendJSON(res, 200, await (deps.closeSuperseded ?? closeSuperseded)({ url: b.url, supersededBy: b.supersededBy, token }));
+  } catch (err) {
+    if (err?.code === 'invalid_request') return shipFail(res, 400, 'VALIDATION_FAILED', err.message);
+    return shipFail(res, 502, 'provider_error', 'The request could not be closed.');
   }
   return true;
 }

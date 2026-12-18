@@ -20,7 +20,7 @@ import { setRunRecordAutoShip, setRunRecordShip } from "./history.ts";
 import { issueTarget, issueTrail, runSummaryBody, type IssueTrail, type TrailDeps } from "./issue-trail.ts";
 import { NO_CHANGE_STATUS, closeNoChangeIssue } from "./no-change.ts";
 import { autoShipRun } from "../../factory/auto-ship.ts";
-import { readReworkCounts, watchMrsOnce, writeReworkCounts } from "../../factory/mr-watch.ts";
+import { readConflictFixes, readReworkCounts, watchMrsOnce, writeConflictFixes, writeReworkCounts } from "../../factory/mr-watch.ts";
 import { autoResumeOnce, readAutoResumed, writeAutoResumed } from "../../factory/auto-resume.ts";
 import { NOTE } from "../../factory/columns.ts";
 import { isFactoryLoop } from "./factory.ts";
@@ -296,6 +296,16 @@ function installMrWatch(hostFs: ReturnType<typeof createHostFs>, activeProject: 
       },
       readCounts: readReworkCounts,
       writeCounts: writeReworkCounts,
+      readFixes: readConflictFixes,
+      writeFixes: writeConflictFixes,
+      closeSuperseded: async (url, supersededBy) => {
+        const r = await core.requestRaw("/kb/loop/close-superseded", { method: "POST", body: { url, supersededBy }, timeoutMs: 30_000 });
+        // A 200 or a refused request is final; a missing token, the push switch or a provider failure is retried.
+        const body = r.body as { closed?: unknown; error?: { code?: unknown } } | null;
+        if (r.status === 200) return body?.closed === true ? "closed" : "kept";
+        return r.status === 400 && body?.error?.code === "VALIDATION_FAILED" ? "kept" : "retry";
+      },
+      cancel: cancelRun,
       start: startRun,
       notice: postRunNotice,
     }).finally(() => { busy = false; });

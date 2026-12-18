@@ -610,12 +610,16 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //   v189 — additive: each POST /kb/loop/ship-status ShipStatus gains `mergeable: 'yes' | 'no' | 'unknown'`, read from the
 //          PR/MR the status already fetches (no extra request); a closed or merged PR/MR, one the provider has not
 //          computed yet, or a GitLab MR that only needs a rebase is 'unknown', never 'no'. No route is added.
-//   v190 — POST /kb/loop/merge { url, sha, projectId? }: the Controller's merge of a github.com PR or gitlab.com MR whose
+//   v190 — POST /kb/loop/close-superseded { url, supersededBy } → { closed, reason? }, additive (feature auto_tasks, desktop
+//          host proof, class external.write, push switch applies): comments on and closes an open PR/MR the Factory redid on
+//          the current base because it conflicted. Only when both are open requests of one repository; nothing closes
+//          without its replacement.
+//   v191 — POST /kb/loop/merge { url, sha, projectId? }: the Controller's merge of a github.com PR or gitlab.com MR whose
 //          repository is on the Issues board, at the head commit `sha` a person approved. Desktop only (host proof); 200
 //          { merged: true }, or 400 VALIDATION_FAILED / NOT_OPEN / DRAFT, 403 REPO_NOT_ALLOWED, 409 HEAD_CHANGED /
 //          NOT_MERGEABLE, 502. { url, preview: true } reads the MR and merges nothing: 200 { open, draft, head, title, source,
 //          target } (the facts the approval shows). Part of the auto_tasks feature.
-const SERVER_API_VERSION = 190;
+const SERVER_API_VERSION = 191;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
 const ALL_ENDPOINTS = [
@@ -644,6 +648,7 @@ const ALL_ENDPOINTS = [
   '/kb/tasks',
   '/kb/tasks/:id/run',
   '/kb/loop/ship',
+  '/kb/loop/close-superseded',
   '/kb/loop/merge',
   '/kb/loop/ship-status',
   '/kb/loop/sync-base',
@@ -924,6 +929,7 @@ function rateLimitProfile(url, method) {
   if (url === '/kb/tasks')              return null;            // the catalog is a cheap read
   if (/^\/kb\/tasks\/(sources\.update|plan\.status)\/run$/.test(url)) return null;   // deterministic, no model
   if (url.startsWith('/kb/tasks'))       return 'agentTurn';   // an agent task run may call a model
+  if (url === '/kb/loop/close-superseded') return 'dispatch';  // two provider reads, one comment and one close
   if (url === '/kb/loop/ship')           return 'dispatch';   // one push + up to two outbound GitHub/GitLab calls
   if (url === '/kb/loop/merge')          return 'dispatch';   // reads one MR/PR and merges it: two outbound GitHub/GitLab calls
   if (url === '/kb/generate-plan')       return 'llm';
