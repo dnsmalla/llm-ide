@@ -38,7 +38,12 @@ export interface MergeApprovals {
   subscribe(listener: () => void): () => void;
 }
 
-export function createMergeApprovals(d: { setTimeout(fn: () => void, ms: number): number; clearTimeout(id: number): void }): MergeApprovals {
+export function createMergeApprovals(d: {
+  setTimeout(fn: () => void, ms: number): number;
+  clearTimeout(id: number): void;
+  /** Told once per new approval (the desktop notification); never for an answer, an expiry or a stop. */
+  onAsk?(facts: MergeFacts): void;
+}): MergeApprovals {
   let current: Pending | null = null;
   const listeners = new Set<() => void>();
   const publish = (): void => { for (const listener of [...listeners]) listener(); };
@@ -62,6 +67,7 @@ export function createMergeApprovals(d: { setTimeout(fn: () => void, ms: number)
       signal.addEventListener("abort", onAbort);
       current = pending;
       publish();
+      try { d.onAsk?.(facts); } catch { /* a notification must never change the approval */ }
     });
   };
 

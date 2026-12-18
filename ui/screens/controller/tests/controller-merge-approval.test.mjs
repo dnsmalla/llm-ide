@@ -80,3 +80,17 @@ test("subscribers hear every change, and unsubscribing stops them", async () => 
   assert.equal(heard, 2);
   await tick();
 });
+
+test("onAsk hears each new approval once, with its facts, and never an answer or an expiry", async () => {
+  const t = fakeTimers();
+  const asked = [];
+  const a = createMergeApprovals({ ...t, onAsk: (facts) => asked.push(facts) });
+  const first = a.approval.ask(FACTS, new AbortController().signal);
+  assert.deepEqual(asked, [FACTS]);
+  a.answer("merge");
+  await first;
+  const second = a.approval.ask(FACTS, new AbortController().signal);
+  t.fire(1);
+  await second;
+  assert.equal(asked.length, 2);
+});

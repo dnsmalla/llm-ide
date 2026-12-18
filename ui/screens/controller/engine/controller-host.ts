@@ -9,6 +9,7 @@ import { invokeHost, isHostAvailable } from "../../shell/host";
 import { projectStore } from "../../shell/project-store";
 import { core } from "../../shell/runtime";
 import { setTheme } from "../../shell/theme.ts";
+import { notifyUser } from "../../shell/notify/notify";
 import { validateCron } from "../../autotasks/native/cron.ts";
 import { chatRuntime } from "../../chat/surface";
 import { cancelTurn, loadTierRouting, roleRoute, providerNeedsTools, PROVIDER_TOOLS_OFF_MESSAGE } from "../../chat/route";
@@ -251,7 +252,13 @@ function agentChatFor(projectRoot: string): AgentChat {
 }
 
 /** The one pending merge approval (the Controller runs one step at a time); the screen reads and answers it. */
-const mergeApprovals = createMergeApprovals({ setTimeout: (fn, ms) => window.setTimeout(fn, ms), clearTimeout: (id) => window.clearTimeout(id) });
+const mergeApprovals = createMergeApprovals({
+  setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+  clearTimeout: (id) => window.clearTimeout(id),
+  // A desktop notification (Approvals category; the host skips it while the Task screen is in front). The key is the
+  // MR, so one approval notifies once; the host builds every word from its fixed table.
+  onAsk: (facts) => { void notifyUser("approval_merge", { key: facts.url }); },
+});
 
 /** The facts a running merge step is waiting for the person to approve, or null. */
 export function controllerMergePending(): MergeFacts | null {

@@ -35,6 +35,8 @@ pub const SECTIONS: [&str; 12] = [
 pub enum Kind {
     ApprovalChat,
     ApprovalJob,
+    /// A Controller merge step waits for the person's Merge / Don't merge (desktop only: never pushed).
+    ApprovalMerge,
     LoopDone,
     LoopFailed,
     AutoTaskDone,
@@ -60,8 +62,8 @@ pub enum Group {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 14] = [
-        Kind::ApprovalChat, Kind::ApprovalJob, Kind::LoopDone, Kind::LoopFailed, Kind::AutoTaskDone, Kind::AutoTaskFailed,
+    pub const ALL: [Kind; 15] = [
+        Kind::ApprovalChat, Kind::ApprovalJob, Kind::ApprovalMerge, Kind::LoopDone, Kind::LoopFailed, Kind::AutoTaskDone, Kind::AutoTaskFailed,
         Kind::GraphDone, Kind::GraphFailed, Kind::DocGenDone, Kind::DocGenFailed, Kind::SyncAttention, Kind::UpdateReady,
         Kind::CoreDown, Kind::SelfHeal,
     ];
@@ -70,6 +72,7 @@ impl Kind {
         match self {
             Kind::ApprovalChat => "approval_chat",
             Kind::ApprovalJob => "approval_job",
+            Kind::ApprovalMerge => "approval_merge",
             Kind::LoopDone => "loop_done",
             Kind::LoopFailed => "loop_failed",
             Kind::AutoTaskDone => "autotask_done",
@@ -92,7 +95,7 @@ impl Kind {
 
     pub fn group(self) -> Group {
         match self {
-            Kind::ApprovalChat | Kind::ApprovalJob => Group::Approvals,
+            Kind::ApprovalChat | Kind::ApprovalJob | Kind::ApprovalMerge => Group::Approvals,
             Kind::SyncAttention => Group::Sync,
             Kind::UpdateReady => Group::Updates,
             Kind::CoreDown => Group::Core,
@@ -105,6 +108,7 @@ impl Kind {
         match self {
             Kind::ApprovalChat => "chat",
             Kind::ApprovalJob => "inbox",
+            Kind::ApprovalMerge => "task",
             Kind::LoopDone | Kind::LoopFailed => "loop",
             Kind::AutoTaskDone | Kind::AutoTaskFailed => "task",
             Kind::GraphDone | Kind::GraphFailed => "graph",
@@ -125,6 +129,7 @@ impl Kind {
             Kind::ApprovalChat => "A tool is waiting for your approval in Chat.".into(),
             Kind::ApprovalJob if many => format!("{n} jobs are waiting for your approval."),
             Kind::ApprovalJob => "A job is waiting for your approval.".into(),
+            Kind::ApprovalMerge => "A merge is waiting for your approval in the Controller.".into(),
             Kind::LoopDone => "A Loop run passed.".into(),
             Kind::LoopFailed => "A Loop run did not pass.".into(),
             Kind::AutoTaskDone => "An Auto Task finished.".into(),
@@ -190,9 +195,9 @@ impl Gate {
 }
 
 /// Whether the paired phone / web app should hear about it: the user is away, and never for Self-Heal (a debug-build
-/// developer tool the core's push kinds do not carry).
+/// developer tool) or a Controller merge approval (answered on this desktop only): the core's push kinds carry neither.
 pub fn pushes(kind: Kind, focused: bool) -> bool {
-    !focused && kind != Kind::SelfHeal
+    !focused && kind != Kind::SelfHeal && kind != Kind::ApprovalMerge
 }
 
 /// The pending route, once, while it is fresh; a stale one is dropped.
@@ -307,6 +312,15 @@ pub fn on_main_focused(app: &AppHandle) {
 mod tests {
     use super::*;
     use crate::prefs::NotifyPrefs;
+
+    #[test]
+    fn approval_merge_is_a_desktop_approval_that_opens_the_controller_and_is_never_pushed() {
+        assert_eq!(Kind::from_webview("approval_merge"), Some(Kind::ApprovalMerge));
+        assert_eq!(Kind::ApprovalMerge.group(), Group::Approvals);
+        assert_eq!(Kind::ApprovalMerge.route(), "task");
+        assert_eq!(Kind::ApprovalMerge.body(1), "A merge is waiting for your approval in the Controller.");
+        assert!(!pushes(Kind::ApprovalMerge, false), "a merge is approved on this desktop only: the phone cannot answer it");
+    }
 
     #[test]
     fn self_heal_is_a_webview_task_kind_that_is_never_pushed() {
