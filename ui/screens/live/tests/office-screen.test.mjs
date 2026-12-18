@@ -204,8 +204,9 @@ test("the full-bleed root fills the panel and overlays the scene instead of addi
   assert.match(css, /\.of-hud\s*\{[^}]*position: absolute;[^}]*right: 12px;[^}]*bottom: 12px;[^}]*z-index: 30;/);
   assert.doesNotMatch(css, /\.of-hud\s*\{[^}]*top:/, "the floating Agents button is not a top header bar");
   assert.match(css, /\.of-fallback\s*\{[^}]*position: absolute;[^}]*inset: 0;[^}]*z-index: 20;/);
-  assert.match(css, /\.of-overlay-backdrop\s*\{[^}]*position: absolute;[^}]*inset: 0;/);
+  assert.match(css, /\.of-overlay-backdrop\s*\{[^}]*position: fixed;[^}]*inset: 0;[^}]*z-index: 900;/);
   assert.match(css, /\.of-overlay-backdrop\[data-kind="agent"\]\s*\{[^}]*justify-content: flex-end;/);
+  assert.match(css, /\.of-overlay\s*\{[^}]*max-height: calc\(100vh - 32px\);/);
   assert.doesNotMatch(css, /\.of-hud-title\s*\{|\.of-hud-project\s*\{/, "no separate title/project styles");
   assert.doesNotMatch(css, /\.of-panel\s*\{/, "no persistent inspector styles");
   assert.doesNotMatch(css, /\.of-roster-card\s*\{/, "no persistent roster card styles");
@@ -228,7 +229,9 @@ test("the agent overlay is a focused modal with a close button and the agent's p
   assert.match(src, /useDialogFocus\(box\)/);
   assert.match(src, /if \(e\.key === "Escape"\)/);
   assert.match(src, /onMouseDown=\{\(e\) => \{ if \(e\.target === e\.currentTarget\) onClose\(\); \}\}/);
-  assert.match(src, /if \(restoreFocus\?\.isConnected\) restoreFocus\.focus\(\);/);
+  assert.match(src, /const restoreFocusRef = useRef\(getRestoreFocus\);/);
+  assert.match(src, /const target = restoreFocusRef\.current\(\);/);
+  assert.match(src, /if \(target\?\.isConnected\) target\.focus\(\);/);
   assert.match(src, /<Button onClick=\{onClose\} label=\{closeLabel\}>Close<\/Button>/);
   assert.match(src, /<dt>Source<\/dt>/);
   assert.match(src, /<dt>Folder<\/dt>/);
@@ -257,17 +260,43 @@ test("a WebGL failure renders the accessible roster as a full-screen fallback wi
   const css = readFileSync(new URL("../office.css", import.meta.url), "utf8");
   assert.match(src, /const fallback = active && sceneStatus === "unavailable";/);
   assert.match(src, /\{fallback && \(/);
-  assert.match(src, /<div className="of-fallback" data-fallback="true">/);
-  assert.match(src, /<p className="of-fallback-note" role="status">The 3D office could not start\. Use the roster below to select, edit, add and ask an agent\.<\/p>/);
+  assert.match(src, /const FALLBACK_MESSAGE = /);
+  assert.match(src, /<div ref=\{fallbackRef\} className="of-fallback" data-fallback="true" role="region"/);
+  assert.match(src, /aria-label="AI Office fallback roster" aria-describedby="of-fallback-note" tabIndex=\{-1\}/);
+  assert.match(src, /<p id="of-fallback-note" className="of-fallback-note">\{FALLBACK_MESSAGE\}<\/p>/);
+  assert.doesNotMatch(src, /className="of-fallback-note" role="status"/, "the inserted note is not the announcement mechanism");
   assert.match(src, /\{roster\}\s*<\/div>\s*<\/div>/);
   assert.match(css, /\.of-fallback\s*\{[^}]*position: absolute;[^}]*inset: 0;[^}]*overflow: auto;/);
   assert.match(css, /\.of-fallback-inner\s*\{[^}]*width: min\(760px, 100%\);/);
 });
 
-test("overlays make the scene behind them inert and hide it from assistive technology", () => {
+test("a post-mount WebGL failure moves focus into the fallback and announces it persistently", () => {
   const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
-  assert.match(src, /const hidden = rosterOpen \|\| selectedAgent !== null \|\| editing !== undefined;/);
-  assert.match(src, /<div className="of-room" aria-hidden=\{hidden \? "true" : undefined\} inert=\{hidden \? true : undefined\}>/);
+  const out = screen();
+  assert.match(out, /data-live="fallback"><\/p>/);
+  assert.match(src, /<section ref=\{rootRef\} className="of-screen st-root"/);
+  assert.match(src, /ref=\{fallbackRef\} className="of-fallback"/);
+  assert.match(src, /if \(!fallback \|\| modalOpen\) return;/);
+  assert.match(src, /const currentFocus = typeof document === "undefined" \? null : document\.activeElement as HTMLElement \| null;/);
+  assert.match(src, /const officeHadFocus = currentFocus === null \|\| currentFocus === document\.body \|\| root\.contains\(currentFocus\);/);
+  assert.match(src, /if \(officeHadFocus\) target\.focus\(\);/);
+  assert.match(src, /\}, \[fallback, modalOpen\]\);/);
+  assert.match(src, /data-live="fallback">\{fallback \? FALLBACK_MESSAGE : ""\}/);
+});
+
+test("office overlays make the room inert, but the shared AgentDialog brings its own modal layer", () => {
+  const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
+  assert.match(src, /const overlayOpen = rosterOpen \|\| selectedAgent !== null;/);
+  assert.doesNotMatch(src, /const overlayOpen = rosterOpen \|\| selectedAgent !== null \|\| editing/);
+  assert.match(src, /<div className="of-room" aria-hidden=\{overlayOpen \? "true" : undefined\} inert=\{overlayOpen \? true : undefined\}>/);
+  assert.match(src, /const modalOpen = overlayOpen \|\| editing !== undefined;/);
+});
+
+test("Add and Edit close the lower office overlay before the shared AgentDialog opens", () => {
+  const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
+  assert.match(src, /const openAdd = \(\) => \{[\s\S]*?setRosterOpen\(false\);[\s\S]*?setSelectedId\(null\);[\s\S]*?setEditing\(null\);/);
+  assert.match(src, /const openEdit = \(agent: MeetingAgent\) => \{[\s\S]*?setRosterOpen\(false\);[\s\S]*?setSelectedId\(null\);[\s\S]*?setEditing\(agent\);/);
+  assert.match(src, /editing !== undefined && \([\s\S]*?<AgentDialog/);
 });
 
 test("the scene labels get selected, answering and error styling without losing the overlay styles", () => {
@@ -282,10 +311,15 @@ test("the scene labels get selected, answering and error styling without losing 
   assert.match(css, /\.of-fallback \{/);
 });
 
-test("the office keeps a polite live region for a completed answer without making the conversation live", () => {
+test("the completed-answer live status lives inside the active agent dialog, without making the conversation live", () => {
   const out = screen();
-  assert.match(out, /<p class="of-sr" role="status" aria-live="polite" aria-atomic="true"><\/p>/);
+  assert.match(out, /<p class="of-sr" role="status" aria-live="polite" aria-atomic="true" data-live="fallback"><\/p>/);
+  assert.doesNotMatch(out, /data-live="answer"/, "the answer status is inside the agent dialog, not the page root");
   const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
+  const agentStart = src.indexOf('<OfficeOverlay kind="agent"');
+  const agentEnd = src.indexOf("</OfficeOverlay>", agentStart);
+  const agentOverlay = src.slice(agentStart, agentEnd);
+  assert.match(agentOverlay, /<p className="of-sr" role="status" aria-live="polite" aria-atomic="true" data-live="answer">\{announcement\}<\/p>/);
   assert.match(src, /announcedAnswer\.current\.agentId !== selectedAgent\.id/);
   assert.doesNotMatch(src, /<ol className="of-turns"[^>]*aria-live/);
 });

@@ -47,6 +47,7 @@ type AgentStatus = OfficeAgentStatus;
 
 const STATUS_TEXT: Record<AgentStatus, string> = { available: "Available", answering: "Answering", error: "Error" };
 const ALLOW_MESSAGE = "This project folder is not on your allowed list yet, so the agents may not read it. Allowing it lets the app's agents and tasks read and edit files in this folder, the same as adding it under Library → Sources → Repositories.";
+const FALLBACK_MESSAGE = "The 3D office could not start. Use the roster below to select, edit, add and ask an agent.";
 
 /** A status marker carries its word, so colour is never the only signal. */
 function StatusMark({ status }: { status: AgentStatus }) {
@@ -147,20 +148,24 @@ interface OfficeOverlayProps {
   title: string;
   titleId: string;
   closeLabel: string;
-  restoreFocus: HTMLElement | null;
+  getRestoreFocus(): HTMLElement | null;
   onClose(): void;
   children: ReactNode;
 }
 
-/** An on-demand glass dialog: focus is trapped, Escape and the backdrop close it, and focus returns to the HUD. */
-function OfficeOverlay({ kind, title, titleId, closeLabel, restoreFocus, onClose, children }: OfficeOverlayProps) {
+/** An app-level glass modal: focus is trapped, the fixed backdrop covers the rail and toolbar, and
+ * closing returns focus to the HUD button or, if WebGL failed, the full-screen fallback. */
+function OfficeOverlay({ kind, title, titleId, closeLabel, getRestoreFocus, onClose, children }: OfficeOverlayProps) {
   const box = useRef<HTMLDivElement>(null);
+  const restoreFocusRef = useRef(getRestoreFocus);
+  restoreFocusRef.current = getRestoreFocus;
   useDialogFocus(box);
   useEffect(() => () => {
-    // The overlay that was open may have unmounted while focus sat on a deleted row; the HUD button
-    // is the stable way back into the office for a keyboard user.
-    if (restoreFocus?.isConnected) restoreFocus.focus();
-  }, [restoreFocus]);
+    // The trigger or HUD button may be gone (a deleted row or a WebGL failure); resolve the current
+    // stable target at unmount instead of holding a stale element.
+    const target = restoreFocusRef.current();
+    if (target?.isConnected) target.focus();
+  }, []);
   return (
     <div className="of-overlay-backdrop" data-kind={kind} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={box} className="of-overlay" data-kind={kind} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
@@ -196,6 +201,8 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
   const [sceneStatus, setSceneStatus] = useState<SceneStatus>("idle");
   // The shell writes the app's theme as data-theme on the root; the scene follows that attribute.
   const [theme, setTheme] = useState<OfficeThemeMode>(() => officeSceneTheme(typeof document === "undefined" ? null : document.documentElement.dataset.theme));
+  const rootRef = useRef<HTMLElement | null>(null);
+  const fallbackRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const sceneRef = useRef<OfficeScene | null>(null);
   const agentsButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -304,10 +311,16 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
   };
   const openAdd = () => {
     if (!projectRoot || agentsRef.current.agents.length >= MAX_AGENTS || asking !== null) return;
+    // The shared AgentDialog is the only modal: close the office overlay underneath it first.
+    setRosterOpen(false);
+    setSelectedId(null);
     setEditing(null);
   };
   const openEdit = (agent: MeetingAgent) => {
     if (!projectRoot || asking !== null) return;
+    // Close the roster/agent overlay so AgentDialog alone is aria-modal.
+    setRosterOpen(false);
+    setSelectedId(null);
     setEditing(agent);
   };
   const removeFromOffice = (id: string) => {
@@ -446,11 +459,33 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
   }, [sceneState]);
 
   const fallback = active && sceneStatus === "unavailable";
-  const hidden = rosterOpen || selectedAgent !== null || editing !== undefined;
+  // Office overlays make the room inert; the shared AgentDialog brings its own fixed backdrop, so the
+  // room is not made inert twice when an edit/add dialog is open.
+  const overlayOpen = rosterOpen || selectedAgent !== null;
+  const modalOpen = overlayOpen || editing !== undefined;
+
+  // A post-mount WebGL failure removes the HUD's Agents button. If focus was in the office, move it
+  // into the full-screen fallback; the persistent live region below announces the same failure.
+  useEffect(() => {
+    if (!fallback || modalOpen) return;
+    const target = fallbackRef.current;
+    const root = rootRef.current;
+    if (!target || !root) return;
+    const currentFocus = typeof document === "undefined" ? null : document.activeElement as HTMLElement | null;
+    if (currentFocus === target || target.contains(currentFocus)) return;
+    const officeHadFocus = currentFocus === null || currentFocus === document.body || root.contains(currentFocus);
+    if (officeHadFocus) target.focus();
+  }, [fallback, modalOpen]);
+
   const turnsList = selectedAgent ? turns[selectedAgent.id] ?? [] : [];
   const selectedBlocked = blocked && selectedAgent && blocked.agentId === selectedAgent.id ? blocked : null;
   const selectedCanManage = projectRoot !== null && asking === null;
   const selectedCanRemove = selectedCanManage && agents.agents.length > 1;
+  const getRestoreFocus = (): HTMLElement | null => {
+    if (agentsButtonRef.current?.isConnected) return agentsButtonRef.current;
+    if (fallbackRef.current?.isConnected) return fallbackRef.current;
+    return null;
+  };
   const roster = (
     <OfficeRoster
       agents={agents}
@@ -469,8 +504,8 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
   );
 
   return (
-    <section className="of-screen st-root" aria-label="AI Office" data-active={active ? "true" : undefined}>
-      <div className="of-room" aria-hidden={hidden ? "true" : undefined} inert={hidden ? true : undefined}>
+    <section ref={rootRef} className="of-screen st-root" aria-label="AI Office" data-active={active ? "true" : undefined}>
+      <div className="of-room" aria-hidden={overlayOpen ? "true" : undefined} inert={overlayOpen ? true : undefined}>
         <div className="of-stage">
           {/* A theme switch disposes the old renderer; keying the canvas gives the new room a fresh
               element, so it never tries to reuse the context the disposed renderer just lost. */}
@@ -488,9 +523,10 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
         </div>
 
         {fallback && (
-          <div className="of-fallback" data-fallback="true">
+          <div ref={fallbackRef} className="of-fallback" data-fallback="true" role="region"
+            aria-label="AI Office fallback roster" aria-describedby="of-fallback-note" tabIndex={-1}>
             <div className="of-fallback-inner">
-              <p className="of-fallback-note" role="status">The 3D office could not start. Use the roster below to select, edit, add and ask an agent.</p>
+              <p id="of-fallback-note" className="of-fallback-note">{FALLBACK_MESSAGE}</p>
               {roster}
             </div>
           </div>
@@ -499,14 +535,15 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
 
       {rosterOpen && (
         <OfficeOverlay kind="roster" title="Agents" titleId="of-roster-title" closeLabel="Close the agent roster"
-          restoreFocus={agentsButtonRef.current} onClose={() => setRosterOpen(false)}>
+          getRestoreFocus={getRestoreFocus} onClose={() => setRosterOpen(false)}>
           {roster}
         </OfficeOverlay>
       )}
 
       {selectedAgent && (
         <OfficeOverlay kind="agent" title={selectedAgent.name} titleId="of-agent-title"
-          closeLabel={`Close ${selectedAgent.name}`} restoreFocus={agentsButtonRef.current} onClose={() => setSelectedId(null)}>
+          closeLabel={`Close ${selectedAgent.name}`} getRestoreFocus={getRestoreFocus} onClose={() => setSelectedId(null)}>
+          <p className="of-sr" role="status" aria-live="polite" aria-atomic="true" data-live="answer">{announcement}</p>
           <div className="of-agent-status">
             <StatusMark status={statusOf(selectedAgent.id)} />
           </div>
@@ -598,7 +635,7 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
         />
       )}
 
-      <p className="of-sr" role="status" aria-live="polite" aria-atomic="true">{announcement}</p>
+      <p className="of-sr" role="status" aria-live="polite" aria-atomic="true" data-live="fallback">{fallback ? FALLBACK_MESSAGE : ""}</p>
     </section>
   );
 }

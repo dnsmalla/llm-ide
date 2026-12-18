@@ -502,11 +502,12 @@ function paintProjectPanel(panel: DashboardPanel, summary: OfficeDashboardSummar
   setDashboardFont(ctx, 600, 36);
   ctx.fillStyle = colors.muted;
   ctx.fillText("WORKSTATIONS", 48, 206);
-  setDashboardFont(ctx, 700, 148);
+  setDashboardFont(ctx, 700, 130);
   ctx.fillStyle = colors.accent;
   ctx.fillText(`${summary.occupied} / ${summary.capacity}`, 48, 366);
-  // The status counts sit beside the workstation total, so all four numbers stay large on the wall.
-  const statX = Math.round(width * 0.65);
+  // The status counts sit beside the workstation total; their words are large enough to read at the
+  // smallest stage height (the number already carries the colour, so the label needs no extra dot).
+  const statX = Math.round(width * 0.56);
   ctx.strokeStyle = colors.grid;
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -519,16 +520,12 @@ function paintProjectPanel(panel: DashboardPanel, summary: OfficeDashboardSummar
     { label: STATUS_TEXT.error, count: summary.error, color: colors.error },
   ];
   rows.forEach((row, index) => {
-    const y = 250 + index * 70;
-    ctx.fillStyle = row.color;
-    ctx.beginPath();
-    ctx.arc(statX + 10, y - 8, 9, 0, Math.PI * 2);
-    ctx.fill();
-    setDashboardFont(ctx, 600, 24);
+    const y = 238 + index * 76;
+    setDashboardFont(ctx, 600, 48);
     ctx.textAlign = "left";
     ctx.fillStyle = colors.text;
-    ctx.fillText(row.label, statX + 28, y);
-    setDashboardFont(ctx, 700, 54);
+    ctx.fillText(row.label, statX, y);
+    setDashboardFont(ctx, 700, 64);
     ctx.textAlign = "right";
     ctx.fillStyle = row.color;
     ctx.fillText(String(row.count), width - 48, y + 4);
@@ -560,8 +557,8 @@ function paintRosterPanel(panel: DashboardPanel, summary: OfficeDashboardSummary
   const colGap = 24;
   const rowHeight = (height - gridTop - bottomPadding) / rows;
   const colWidth = (width - 96 - colGap * (columns - 1)) / columns;
-  const nameSize = Math.min(50, Math.max(26, rowHeight * 0.52));
-  const statusSize = Math.min(34, Math.max(18, rowHeight * 0.36));
+  const nameSize = Math.min(50, Math.max(26, rowHeight * 0.48));
+  const statusSize = Math.min(38, Math.max(24, rowHeight * 0.48));
   const dotRadius = Math.min(12, Math.max(6, rowHeight * 0.08));
   if (columns > 1) {
     ctx.strokeStyle = colors.grid;
@@ -576,8 +573,8 @@ function paintRosterPanel(panel: DashboardPanel, summary: OfficeDashboardSummary
     const column = index % columns;
     const x = 48 + column * (colWidth + colGap);
     const y = gridTop + row * rowHeight;
-    const nameY = y + rowHeight * 0.38;
-    const statusY = y + rowHeight * 0.82;
+    const nameY = y + rowHeight * 0.36;
+    const statusY = y + rowHeight * 0.86;
     const color = dashboardStatusColor(colors, agent.status);
     ctx.fillStyle = color;
     ctx.beginPath();

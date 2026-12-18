@@ -132,9 +132,12 @@ test("the dashboard canvases are sized and typed for the smallest stage height",
   assert.match(src, /DASHBOARD_HEIGHT = 2\.4/);
   assert.match(src, /DASHBOARD_CANVAS_SIDE = \{ width: 768, height: 444 \}/);
   assert.match(src, /DASHBOARD_CANVAS_CENTER = \{ width: 925, height: 444 \}/);
-  assert.match(src, /setDashboardFont\(ctx, 700, 148\)/, "the workstation count stays large");
+  assert.match(src, /setDashboardFont\(ctx, 700, 130\)/, "the workstation count stays large");
+  assert.match(src, /setDashboardFont\(ctx, 600, 48\)/, "the project status labels stay legible at the minimum stage");
+  assert.match(src, /setDashboardFont\(ctx, 700, 64\)/, "the project status counts stay legible at the minimum stage");
   assert.match(src, /setDashboardFont\(ctx, 700, 86\)/, "the selected agent name stays large");
   assert.match(src, /setDashboardFont\(ctx, 700, 62\)/, "the selected agent status stays large");
+  assert.doesNotMatch(src, /setDashboardFont\(ctx, 600, 24\)/, "the old tiny project status labels are gone");
 });
 
 test("the wall roster reflows for up to eight agents and shows each real status word", () => {
@@ -143,6 +146,8 @@ test("the wall roster reflows for up to eight agents and shows each real status 
   assert.match(src, /const columns = count <= 2 \? 1 : 2;/);
   assert.match(src, /const rows = Math\.max\(1, Math\.ceil\(count \/ columns\)\);/);
   assert.match(src, /const rowHeight = \(height - gridTop - bottomPadding\) \/ rows;/);
+  assert.match(src, /const nameSize = Math\.min\(50, Math\.max\(26, rowHeight \* 0\.48\)\);/);
+  assert.match(src, /const statusSize = Math\.min\(38, Math\.max\(24, rowHeight \* 0\.48\)\);/);
   assert.match(src, /STATUS_TEXT\[agent\.status\]/);
   assert.match(src, /fitDashboardText\(ctx, agent\.name, colWidth - 32\)/);
 });

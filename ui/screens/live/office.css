@@ -28,10 +28,11 @@
 .of-fallback-inner { display: flex; flex-direction: column; gap: 12px; width: min(760px, 100%); min-height: 0; }
 .of-fallback-note { margin: 0; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--tok-color-warning) 45%, var(--tok-color-border)); border-radius: 10px; background: color-mix(in srgb, var(--tok-color-warning) 12%, var(--tok-color-surface)); color: var(--tok-color-text); font-size: 12px; line-height: 1.45; }
 
-/* On-demand glass overlays: the Agents roster and the selected agent's profile/ask sheet. */
-.of-overlay-backdrop { position: absolute; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(0 0 0 / 45%); }
+/* On-demand glass overlays are true app-level modals: the fixed backdrop covers the Duet rail and
+   app toolbar, blocks pointer input and sits below the shared AgentDialog. */
+.of-overlay-backdrop { position: fixed; inset: 0; z-index: 900; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(0 0 0 / 45%); }
 .of-overlay-backdrop[data-kind="agent"] { justify-content: flex-end; }
-.of-overlay { display: flex; flex-direction: column; width: min(560px, 100%); max-height: 100%; min-height: 0; border: 1px solid color-mix(in srgb, var(--tok-color-border) 70%, transparent); border-radius: 16px; background: color-mix(in srgb, var(--tok-color-surface) 82%, transparent); -webkit-backdrop-filter: blur(20px) saturate(150%); backdrop-filter: blur(20px) saturate(150%); box-shadow: 0 28px 80px rgb(0 0 0 / 45%); }
+.of-overlay { position: relative; display: flex; flex-direction: column; width: min(560px, 100%); max-height: calc(100vh - 32px); min-height: 0; border: 1px solid color-mix(in srgb, var(--tok-color-border) 70%, transparent); border-radius: 16px; background: color-mix(in srgb, var(--tok-color-surface) 82%, transparent); -webkit-backdrop-filter: blur(20px) saturate(150%); backdrop-filter: blur(20px) saturate(150%); box-shadow: 0 28px 80px rgb(0 0 0 / 45%); }
 .of-overlay[data-kind="agent"] { width: min(430px, 100%); }
 .of-overlay[data-kind="roster"] { width: min(620px, 100%); }
 .of-overlay-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 1px solid color-mix(in srgb, var(--tok-color-border) 70%, transparent); }
@@ -121,5 +122,5 @@
 }
 @media (max-width: 640px) {
   .of-overlay-backdrop { align-items: stretch; justify-content: stretch; padding: 8px; }
-  .of-overlay, .of-overlay[data-kind="agent"], .of-overlay[data-kind="roster"] { width: 100%; max-height: 100%; border-radius: 12px; }
+  .of-overlay, .of-overlay[data-kind="agent"], .of-overlay[data-kind="roster"] { width: 100%; max-height: calc(100vh - 16px); border-radius: 12px; }
 }
