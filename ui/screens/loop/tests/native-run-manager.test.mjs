@@ -1445,7 +1445,7 @@ const NO_CHANGE = { ...PASSED, passed: false, statusSummary: "nothing to do: Alr
 test("no-change: in Auto the issue is closed at once and nothing ships", async () => {
   const closes = [];
   const shipped = [];
-  setup({ closeNoChange: async (e) => { closes.push(e); return "Issue closed with Factory's finding."; }, autoShip: async (e) => { shipped.push(e); return ""; } });
+  setup({ closeNoChange: async (e) => { closes.push(e); return { line: "Issue closed with Factory's finding.", done: true }; }, autoShip: async (e) => { shipped.push(e); return ""; } });
   const a = rm.startRun("/p", item(1), "full");
   await settle();
   await finish(a, NO_CHANGE);
@@ -1462,7 +1462,7 @@ test("no-change: in Human the run is held with the finding and nothing is closed
   const closes = [];
   setup({
     loadFactoryLoop: async () => ({ ...FACTORY_LOOP, config: { ...structuredClone(FACTORY_LOOP.config), reviewMode: "human" } }),
-    closeNoChange: async (e) => { closes.push(e); return "closed"; },
+    closeNoChange: async (e) => { closes.push(e); return { line: "closed", done: true }; },
   });
   const a = rm.startRun("/p", item(1), "full");
   await settle();
@@ -1478,7 +1478,7 @@ test("no-change: closeHeldRun closes a held run once, from its saved record fact
   let release;
   const gate = new Promise((r) => { release = r; });
   const closes = [];
-  setup({ closeNoChange: async (e) => { closes.push(e); await gate; return "Issue closed with Factory's finding."; } });
+  setup({ closeNoChange: async (e) => { closes.push(e); await gate; return { line: "Issue closed with Factory's finding.", done: true }; } });
   const facts = { runId: "r9", entry: { id: "e1", startedAt: "2026-11-09T10:00:00Z" }, statusCode: "awaiting_review", awaitingClose: { finding: "Already fixed." } };
   const first = rm.closeHeldRun("/p", item(9), facts);
   assert.equal(await rm.closeHeldRun("/p", item(9), facts), "Already closing this issue.");
@@ -1489,4 +1489,31 @@ test("no-change: closeHeldRun closes a held run once, from its saved record fact
   assert.equal(await rm.closeHeldRun("/p", item(9), { ...facts, statusCode: "no_change" }), "Not closed: this run is no longer waiting for review.");
   assert.equal(await rm.closeHeldRun("/p", item(9), { ...facts, issueClosed: { line: "x", at: "y" } }), "Not closed: this run is no longer waiting for review.");
   assert.equal(closes.length, 1);
+});
+
+test("no-change: a stopped or interrupted run never closes the issue", async () => {
+  const closes = [];
+  setup({ closeNoChange: async (e) => { closes.push(e); return { line: "closed", done: true }; } });
+  const a = rm.startRun("/p", item(1), "full");
+  await settle();
+  await finish(a, { ...NO_CHANGE, cancelled: true });
+  assert.equal(closes.length, 0);
+  assert.equal(world.records.at(-1).record.statusCode, "aborted");
+});
+
+test("no-change: Approve close keeps the hold when the comment or the close did not go through", async () => {
+  const marks = [];
+  setup({
+    closeNoChange: async () => ({ line: "Could not comment on the issue, so it was not closed.", done: false }),
+    fsFor: (root) => ({ root, async read(path) { marks.push(["read", path]); return { status: "ok", text: "{}", hash: "h" }; }, async write(path, text) { marks.push(["write", path, text]); return { path, hash: "h2" }; } }),
+  });
+  const facts = { runId: "r9", entry: { id: "e1", startedAt: "2026-11-09T10:00:00Z" }, statusCode: "awaiting_review", awaitingClose: { finding: "x" } };
+  assert.equal(await rm.closeHeldRun("/p", item(9), facts), "Could not comment on the issue, so it was not closed.");
+  assert.equal(marks.filter(([k]) => k === "write").length, 0, "the record is not marked closed");
+  setup({
+    closeNoChange: async () => ({ line: "Issue closed with Factory's finding.", done: true }),
+    fsFor: (root) => ({ root, async read(path) { marks.push(["read", path]); return { status: "ok", text: "{}", hash: "h" }; }, async write(path, text) { marks.push(["write", path, text]); return { path, hash: "h2" }; } }),
+  });
+  await rm.closeHeldRun("/p", item(9), facts);
+  assert.match(marks.filter(([k]) => k === "write").at(-1)[2], /"issueClosed"/);
 });

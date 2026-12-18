@@ -162,9 +162,12 @@ export function installRunManagerHost(): void {
     onStage: () => { if (busDeps) kickPoll(busDeps); },
     subscribeProject: (listener) => projectStore.subscribe(listener),
     // Plan found nothing to do: comment its finding on the issue and close it (Settings decides whether closing is allowed).
+    // done: the comment landed and, when closing is allowed, the close did too (a non-issue item has nothing to do).
     closeNoChange: async ({ item, finding }) => {
       const target = issueTarget(item);
-      return target ? (await closeNoChangeIssue(trailDeps, target, finding)).line : "";
+      if (!target) return { line: "", done: true };
+      const r = await closeNoChangeIssue(trailDeps, target, finding);
+      return { line: r.line, done: r.commented && (r.closed || !trailDeps.allowed(target.provider, "closeIssue")) };
     },
     autoShip: shipFinishedRun,
     // The bus runner reports a finished Factory run to the phone's claimed command (B5).

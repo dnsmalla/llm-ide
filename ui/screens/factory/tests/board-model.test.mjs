@@ -521,3 +521,18 @@ test("no-change: a held close offers Approve close and Discard; a Nothing to do 
   assert.equal(ACTION_LABELS.approveClose, "Approve close");
   assert.deepEqual(actionsFor("done", NOTE.nothingToDo), ["discard"]);
 });
+
+test("no-change: a Nothing to do card is drawn in Done with Discard, and a held close sits in Needs you", () => {
+  const steps = ["Plan", "Implement", "Verify", "Review"];
+  const items = [item("issue:n", { runIds: ["rn"] }), item("issue:h", { runIds: ["rh"] })];
+  const facts = new Map([
+    ["issue:n", { ...EMPTY_FACTS, lastRecord: rec("rn", { statusCode: "no_change", lastStage: "Plan" }) }],
+    ["issue:h", { ...EMPTY_FACTS, lastRecord: rec("rh", { statusCode: "awaiting_review", lastStage: "Plan", awaitingClose: { finding: "x" } }) }],
+  ]);
+  const lanes = buildLanes(buildBoard(items, facts, Date.now(), { steps }), steps);
+  const card = (key) => lanes.flatMap((l) => l.cards.map((c) => ({ ...c, laneLabel: l.label }))).find((c) => c.key === key);
+  assert.equal(card("issue:n")?.laneLabel, "Done");
+  assert.deepEqual(card("issue:n").actions, ["discard"]);
+  assert.equal(card("issue:h")?.laneLabel, "Plan");
+  assert.deepEqual(card("issue:h").actions, ["approveClose", "discard"]);
+});

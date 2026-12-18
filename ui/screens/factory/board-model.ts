@@ -87,6 +87,7 @@ export function actionsFor(column: Column, note: string | null, process: { intak
 /** Done cards are link-only, except when the MR needs the user (CI failed or new review comments): without Send back
  * and Open diff such a card would say it needs the user yet offer no way to act. Discard stays out on purpose. */
 function doneActions(note: string | null): CardAction[] {
+  if (note === NOTE.nothingToDo) return ["discard"];
   return note === NOTE.ciFailed || note === NOTE.newComments || note === NOTE.ciFailedAndComments ? ["sendBack", "openDiff"] : [];
 }
 
@@ -114,6 +115,8 @@ export function laneFor(column: Column, f: ItemFacts, steps: readonly string[]):
   // Interrupted (the app stopped mid-run, also a re-run after a ship): the step the run's marker last named, else
   // where its previous run ended.
   if (f.interrupted) return stageLane(f.interruptedStage ?? rec?.failingStage?.name ?? rec?.lastStage, steps) ?? LANE_BACKLOG;
+  // A no-change run has no MR to merge: it stays visible in Done (Discard frees its worktree and the issue).
+  if (column === "done" && f.lastRecord && (f.lastRecord.statusCode === "no_change" || f.lastRecord.issueClosed)) return LANE_DONE;
   if (column === "done") return LANE_MERGED;
   // An MR closed without merge is not done: back to Backlog, where Discard frees the issue to start again.
   if (rec?.ship && f.ship?.state === "closed") return LANE_BACKLOG;
