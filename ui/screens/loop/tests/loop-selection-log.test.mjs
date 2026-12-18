@@ -64,3 +64,11 @@ test("the first load and a programmatic loop choice open the selected loop's lat
   assert.match(body, /void openRun\(latest\)/);
   assert.doesNotMatch(body, /setNotice\(null\)/, "a programmatic selection keeps its own page notice");
 });
+
+test("the live-log Copy/Clear controls are not shown for a past run", () => {
+  const start = screen.indexOf('<aside className="loop-log"');
+  const end = screen.indexOf("{selectedRun ? (", start);
+  assert.notEqual(end, -1, "the run-log panel switches between live and past");
+  const header = screen.slice(start, end);
+  assert.match(header, /\{selectedRun === null \? <>[\s\S]*?Copy<\/button>[\s\S]*?Clear<\/button><\/> : null\}/);
+});

@@ -1450,7 +1450,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
       </main>
 
       <aside className="loop-log" aria-label="Run log">
-        <div className="loop-pane-head"><span>Run log</span><span className="loop-spacer" /><button type="button" className="loop-native-hint loop-clear" onClick={() => { const text = runLog.join("\n"); if (text) void navigator.clipboard?.writeText(text).then(() => setNotice("Run log copied.")).catch(() => setNotice("Could not copy the run log.")); }}>Copy</button><button type="button" className="loop-native-hint loop-clear" onClick={() => setRunLog([])}>Clear</button></div>
+        <div className="loop-pane-head"><span>Run log</span><span className="loop-spacer" />{selectedRun === null ? <><button type="button" className="loop-native-hint loop-clear" onClick={() => { const text = runLog.join("\n"); if (text) void navigator.clipboard?.writeText(text).then(() => setNotice("Run log copied.")).catch(() => setNotice("Could not copy the run log.")); }}>Copy</button><button type="button" className="loop-native-hint loop-clear" onClick={() => setRunLog([])}>Clear</button></> : null}</div>
         {selectedRun ? (
           <div className="loop-past-run loop-log-body" tabIndex={0} aria-label="Past run details">
             <div className="loop-inline"><h3>{selectedRun.loopName}</h3><span className="loop-spacer" />{runRecord ? <button type="button" className="loop-btn" onClick={() => revealRunRecord(selectedRun)}>{revealText("Reveal JSON")}</button> : null}<button type="button" className="loop-btn" onClick={closeRun}>Back</button></div>
