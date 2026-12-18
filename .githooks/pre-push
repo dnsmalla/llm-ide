@@ -42,9 +42,9 @@ inventory_note() {
 # The gates test the submodule commits that are checked out; the push ships the pinned ones. When they differ, a green
 # gate says nothing about the tree being pushed.
 kit_matches_pin() {
-    local kit=$1 pinned have
+    local kit=$1 rev=${2:-HEAD} pinned have
     [ -e "$kit/.git" ] || return 0                                           # not checked out: the checkout targets report that
-    pinned=$(git rev-parse --verify --quiet "HEAD:$kit") || return 0         # no gitlink in this tree
+    pinned=$(git rev-parse --verify --quiet "$rev:$kit") || return 0         # no gitlink in that commit (the pushed one, not HEAD)
     have=$(git -C "$kit" rev-parse --verify --quiet HEAD) || return 0
     [ "$pinned" = "$have" ] && return 0
     echo "pre-push: $kit is checked out at ${have:0:12}, but the pin in this tree is ${pinned:0:12}." >&2
@@ -60,10 +60,12 @@ docs_changed=0
 ios_changed=0
 pin_changed=0
 loopkit_pin_changed=0
+push_shas=""
 
 # stdin: <local_ref> <local_sha> <remote_ref> <remote_sha> per pushed ref.
 while read -r local_ref local_sha remote_ref remote_sha; do
     [ "$local_sha" = "$zero" ] && continue   # branch deletion — nothing to test
+    push_shas="$push_shas $local_sha"
     if [ "$remote_sha" = "$zero" ]; then
         # New branch on the remote: diff against origin/main when available,
         # otherwise be safe and run the gate.
@@ -128,10 +130,13 @@ if [ "$loopkit_pin_changed" -eq 1 ]; then
 fi
 
 if [ "$regression_changed" -eq 1 ]; then
-    if ! kit_matches_pin graph-kit || ! kit_matches_pin loop-kit; then
-        echo "pre-push: submodule and pin differ; push aborted. Bypass with: git push --no-verify" >&2
-        exit 1
-    fi
+    # Each pushed commit is judged against its own pin; no pushed commit (not reached) falls back to HEAD.
+    for sha in ${push_shas:-HEAD}; do
+        if ! kit_matches_pin graph-kit "$sha" || ! kit_matches_pin loop-kit "$sha"; then
+            echo "pre-push: submodule and pin differ; push aborted. Bypass with: git push --no-verify" >&2
+            exit 1
+        fi
+    done
     echo "pre-push: running regression gate (make regression)…"
     if ! make regression; then
         echo "pre-push: regression gate FAILED — push aborted." >&2
