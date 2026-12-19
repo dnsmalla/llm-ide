@@ -13,7 +13,7 @@ import { createVoice, readSound, readVoices, writeSound } from "./speech.ts";
 
 const run: MeetingRunDeps = { core, projectId: (root) => registeredProjectId(core, root) };
 
-export default function Meeting({ active, projectRoot, mode }: SectionProps) {
+export default function Meeting({ active, projectRoot, mode, startRequest }: SectionProps & { startRequest?: number }) {
   const deps = useMemo<MeetingDeps>(() => ({
     ask: (root, question, to, args, signal) => askAgent(run, root, question, to, args, signal),
     runAgents: (root, args, signal) => runAgentMeeting(run, root, args, signal),
@@ -46,5 +46,5 @@ export default function Meeting({ active, projectRoot, mode }: SectionProps) {
       stop: () => invokeHost<void>("stop_system_dictation"),
     },
   }), [mode]);
-  return <MeetingScreen active={active} projectRoot={projectRoot} deps={deps} />;
+  return <MeetingScreen active={active} projectRoot={projectRoot} deps={deps} startRequest={startRequest} />;
 }

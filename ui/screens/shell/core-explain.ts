@@ -6,7 +6,7 @@
 //
 // Plain text only: it names a status word, never a path, URL, token or server text.
 import { hostErrorCode } from "../../kit/src/host-error.ts";
-import { sshForwardReady, type CoreStatus } from "./host";
+import { sshForwardReady, type CoreStatus } from "./host.ts";
 
 /** The status word to show when the core cannot serve requests, or `null` when it can. */
 export function coreNotReadyReason(status: CoreStatus | null): string | null {

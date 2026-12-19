@@ -3,11 +3,12 @@
 // answers only when it is called, and the chat is saved only when they say so. The core decides every status
 // (extension/agents/tasks/status-meeting.mjs); this screen shows it and reads the answers aloud.
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { Button, Chip, ErrorText, Field, Form, StatusBanner, useDialogFocus } from "@llmide/ui-kit";
+import { Button, Chip, StatusBanner } from "@llmide/ui-kit";
 import { needsFolderAllowed, type AskArgs } from "./meeting-model.ts";
 import { useDictation } from "./use-dictation.ts";
 import type { DictationHost } from "./dictation.ts";
-import { DEFAULT_AGENTS, MAX_AGENTS, addAgent, defaultSkillFor, editAgent, attendees, meetingArgs, removeAgent, removedBuiltins, restoreBuiltin, type AgentInput, type AgentSource, type MeetingAgent, type MeetingAgents } from "./agents.ts";
+import { DEFAULT_AGENTS, MAX_AGENTS, attendees, meetingArgs, removeAgent, removedBuiltins, restoreBuiltin, subscribeAgents, type MeetingAgent, type MeetingAgents } from "./agents.ts";
+import { AgentDialog } from "./AgentEditor.tsx";
 import { EMPTY_CHAT, MAX_SAVED_LINES, MODERATOR, STATUS_LABEL, USER, chatReducer, forEveryone, historyLines, initials, spokenText, transcriptLines, worthSaving, type AgentReply, type ChatAction, type ChatMessage, type ChatState, type ModeratorKind } from "./chat.ts";
 import { createMeetingFlow, type FlowIo } from "./flow.ts";
 import { chosenVoice, voiceIndexFor, voiceOrder, type SoundPrefs, type Voice, type VoiceChoices } from "./speech.ts";
@@ -49,6 +50,30 @@ const TONES = 6;
 const STATUS_QUESTION = "What is your status?";
 const projectName = (root: string): string => root.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || root;
 
+/** The roster a meeting shows, and the roster that waits for its close. */
+export interface HeldRoster { agents: MeetingAgents; pending: MeetingAgents | null }
+/** A roster change from another Duet surface (AI Office): an idle meeting takes it at once; an open one keeps its starting roster. */
+export function applyRosterChange(phase: ChatState["phase"], current: MeetingAgents, next: MeetingAgents): HeldRoster {
+  return phase === "open" ? { agents: current, pending: next } : { agents: next, pending: null };
+}
+/** A meeting that is no longer open takes the latest roster changed while it ran. */
+export function applyRosterPhase(phase: ChatState["phase"], current: MeetingAgents, pending: MeetingAgents | null): HeldRoster {
+  return phase === "open" || pending === null ? { agents: current, pending } : { agents: pending, pending: null };
+}
+
+/** What an AI Office start request does now. "wait" keeps it pending until the Agent tab is shown; "new" starts a fresh meeting after one ended. */
+export interface StartRequestStep { seen: number; start: "none" | "now" | "new" }
+/**
+ * The AI Office start policy: a request is not consumed while the Agent tab is inactive, so it can still start once
+ * the tab is shown. Once active, an open meeting or a busy auto meeting consumes it without starting; an ended
+ * meeting is reset and started again.
+ */
+export function takeStartRequest(seen: number, request: number, active: boolean, projectRoot: string | null, phase: ChatState["phase"], autoBusy: boolean): StartRequestStep {
+  if (request <= seen || !active) return { seen, start: "none" };
+  if (!projectRoot || phase === "open" || autoBusy) return { seen: request, start: "none" };
+  return { seen: request, start: phase === "ended" ? "new" : "now" };
+}
+
 /** A speaker's round icon: its initials, a colour of its own, and a ring while it is its turn. */
 function Avatar({ name, tone, turn = "idle", large = false }: { name: string; tone: number; turn?: Turn; large?: boolean }) {
   return <span className="mt-avatar" data-tone={tone % TONES} data-turn={turn} data-large={large || undefined} aria-hidden="true">{initials(name)}</span>;
@@ -69,78 +94,6 @@ export function Room({ people, turnOf, you = null }: { people: readonly { name: 
         );
       })}
     </ul>
-  );
-}
-
-/** One agent editor: where its evidence comes from, the agent-kit skill it follows, and an optional output template. */
-function AgentDialog({ agents, agent, skills, disabled, onSaved, onClose }: {
-  agents: MeetingAgents; agent: MeetingAgent | null; skills: ReadonlyArray<{ id: string; name: string }>; disabled: boolean;
-  onSaved(next: MeetingAgents): void; onClose(): void;
-}) {
-  const [name, setName] = useState(agent?.name ?? "");
-  const [source, setSource] = useState<AgentSource>(agent?.source ?? "folder");
-  const [folder, setFolder] = useState(agent?.folder ?? ".");
-  const [skillId, setSkillId] = useState(agent?.skillId ?? defaultSkillFor(agent?.source ?? "folder"));
-  const [template, setTemplate] = useState(agent?.template ?? "");
-  const [error, setError] = useState<string | null>(null);
-  const box = useRef<HTMLDivElement>(null);
-  useDialogFocus(box);
-
-  const changeSource = (next: AgentSource) => {
-    setSource(next);
-    // A source change moves the default skill with it; a skill the user typed stays.
-    if (!skillId || skillId === defaultSkillFor(source)) setSkillId(defaultSkillFor(next));
-  };
-  const save = () => {
-    const input: AgentInput = { name, source, folder: source === "folder" ? folder : "", skillId, template };
-    const result = agent ? editAgent(agents, agent.id, input) : addAgent(agents, input);
-    if (!result.ok) { setError(result.error); return; }
-    onSaved(result.agents);
-  };
-
-  return (
-    <div className="mt-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={box} className="mt-modal" role="dialog" aria-modal="true" aria-labelledby="mt-agent-title" tabIndex={-1}
-        onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
-        <div className="mt-modal-head">
-          <h2 id="mt-agent-title" className="mt-modal-title">{agent ? "Edit agent" : "New agent"}</h2>
-          <Button onClick={onClose} label="Close the agent editor">Close</Button>
-        </div>
-        <div className="mt-modal-body">
-    <Form onSubmit={save} className="mt-agent-form">
-      <Field label="Name" hint="For example: Tests, or a second Docs reviewer">
-        <input className="st-input" value={name} maxLength={30} autoFocus onChange={(e) => setName(e.target.value)} />
-      </Field>
-      <Field label="Evidence source" hint="What the core reads for this agent. A source is a collector; the skill and template decide how it reports.">
-        <select className="st-input" value={source} onChange={(e) => changeSource(e.target.value as AgentSource)}>
-          <option value="docs">Documentation evidence</option>
-          <option value="code">Git evidence</option>
-          <option value="graph">Code-graph evidence</option>
-          <option value="selfHeal">Self-Heal incidents</option>
-          <option value="folder">A folder of the project</option>
-        </select>
-      </Field>
-      {source === "folder" && (
-        <Field label="Folder in the project" hint="For example: extension/tests. The agent reports what git says about this folder.">
-          <input className="st-input" value={folder} maxLength={160} onChange={(e) => setFolder(e.target.value)} />
-        </Field>
-      )}
-      <Field label="Skill" hint="From the agent-kit skill library. Leave it at the default to use the source's meeting skill.">
-        <input className="st-input" list="meeting-skill-choices" value={skillId} maxLength={300} onChange={(e) => setSkillId(e.target.value)} placeholder="skills/meeting-docs" />
-        <datalist id="meeting-skill-choices">{skills.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</datalist>
-      </Field>
-      <Field label="Output template (optional)" hint="Leave empty to use the skill's own output template. This text wins where the two differ.">
-        <textarea className="st-input" rows={4} value={template} maxLength={3000} onChange={(e) => setTemplate(e.target.value)} placeholder="For example: one sentence on the worst link, then one on staleness." />
-      </Field>
-      <ErrorText text={error} />
-      <div className="mt-actions">
-        <Button type="submit" tone="primary" disabled={disabled}>{agent ? "Save agent" : "Add agent"}</Button>
-        <Button onClick={onClose}>Cancel</Button>
-      </div>
-    </Form>
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -217,13 +170,15 @@ function Message({ message, tone, speaking }: { message: ChatMessage; tone: numb
   );
 }
 
-export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_CHAT, initialAdding = false, initialNeedsAllow = false }: {
+export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_CHAT, initialAdding = false, initialNeedsAllow = false, startRequest }: {
   active: boolean;
   projectRoot: string | null;
   deps: MeetingDeps;
   initialChat?: ChatState;
   initialAdding?: boolean;
   initialNeedsAllow?: boolean;
+  /** The AI Office's "Start agent meeting" request; increases once per request. */
+  startRequest?: number;
 }) {
   const [chat, apply] = useReducer(chatReducer, initialChat);
   // The chat as of the last action, kept in step with every dispatch (the reducer is pure): a round asks its next agent
@@ -268,10 +223,39 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
 
   // The screen is mounted once per project (the shell keys a section by project), so reading the list once is enough.
   const [agents, setAgents] = useState<MeetingAgents>(() => (projectRoot ? deps.readAgents(projectRoot) : DEFAULT_AGENTS));
+  // The roster as of the last change, read by the shared-roster subscription and the phase effect.
+  const agentsRef = useRef(agents);
+  agentsRef.current = agents;
+  const phaseRef = useRef(chat.phase);
+  phaseRef.current = chat.phase;
+  const pendingRoster = useRef<MeetingAgents | null>(null);
   const changeAgents = (next: MeetingAgents) => {
+    agentsRef.current = next;
     setAgents(next);
     if (projectRoot) deps.writeAgents(projectRoot, next);
   };
+  // The roster is shared per project: an AI Office edit refreshes an idle meeting, and waits while one is open.
+  useEffect(() => {
+    if (!projectRoot) return;
+    pendingRoster.current = null;
+    return subscribeAgents(projectRoot, (next) => {
+      const held = applyRosterChange(phaseRef.current, agentsRef.current, next);
+      pendingRoster.current = held.pending;
+      if (held.agents !== agentsRef.current) {
+        agentsRef.current = held.agents;
+        setAgents(held.agents);
+      }
+    });
+  }, [projectRoot]);
+  // Once the meeting is no longer open, the roster changed while it ran is the one the next meeting uses.
+  useEffect(() => {
+    const held = applyRosterPhase(chat.phase, agentsRef.current, pendingRoster.current);
+    pendingRoster.current = held.pending;
+    if (held.agents !== agentsRef.current) {
+      agentsRef.current = held.agents;
+      setAgents(held.agents);
+    }
+  }, [chat.phase]);
   const here = attendees(agents).map((a) => a.label);
   const people = [MODERATOR, ...here].map((name, i) => ({ name, tone: i }));
   const toneOf = (name: string): number => Math.max(0, people.findIndex((p) => p.name === name));
@@ -442,6 +426,17 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
       });
     }
   };
+  // The AI Office's start button only raises a request: the meeting starts once per increase, and only while at rest.
+  const startRef = useRef(start);
+  startRef.current = start;
+  const startRequestSeen = useRef(0);
+  useEffect(() => {
+    const next = takeStartRequest(startRequestSeen.current, startRequest ?? 0, active, projectRoot, chat.phase, autoBusy);
+    startRequestSeen.current = next.seen;
+    if (next.start === "none") return;
+    if (next.start === "new") dispatch({ type: "reset" });
+    startRef.current();
+  }, [startRequest, active, projectRoot, chat.phase, autoBusy, dispatch]);
   const stopWaiting = () => {
     flow.stop();
     dispatch({ type: "failed" });

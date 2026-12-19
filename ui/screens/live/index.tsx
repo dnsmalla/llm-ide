@@ -5,10 +5,14 @@ import { LiveTabs } from "./LiveTabs.tsx";
 import { createCaptureHost } from "./host.ts";
 import { LiveScreen, type LiveDeps } from "./LiveScreen.tsx";
 import { setLiveRecording } from "../shell/live-status.ts";
+import { createOfficeDeps } from "./office-host.ts";
+import { registeredProjectId } from "../tasks/project.ts";
+import type { MeetingRunDeps } from "../meeting/meeting-model.ts";
 declare const __FEATURE_AUTO_TASKS__: boolean | undefined;
 // The Agent tab's screen is its own chunk. Like the Auto Tasks screen (shell/screens.tsx) it is left out of a build
 // compiled without the auto_tasks feature: the status meeting runs through that feature's task route.
 const AgentMeeting = typeof __FEATURE_AUTO_TASKS__ === "undefined" || __FEATURE_AUTO_TASKS__ ? lazy(() => import("../meeting/index.tsx")) : null;
+const AgentOffice = lazy(() => import("./Office.tsx"));
 const HubAgent = lazy(() => import("./HubAgent.tsx"));
 const HubSessions = lazy(() => import("./DuetSessions.tsx"));
 export default function Live({ active, projectRoot, mode }: SectionProps) {
@@ -26,11 +30,25 @@ export default function Live({ active, projectRoot, mode }: SectionProps) {
   const agentOn = AgentMeeting !== null && isSectionEnabled("task", features.usable);
   const canSchedule = isSectionEnabled("task", features.usable);
   const onCaptureRequest = useCallback((show: () => void) => shellBus.subscribe("live-capture", show), []);
-  const agentPanel = (visible: boolean) => AgentMeeting ? (
+  // The AI Office asks and starts through the same meeting task as the Agent meeting; it has no second model path.
+  const run = useMemo<MeetingRunDeps>(() => ({ core: shellCore, projectId: (root) => registeredProjectId(shellCore, root) }), []);
+  const officeDeps = useMemo(() => createOfficeDeps(run, shellCore), [run]);
+  const agentPanel = (visible: boolean, startRequest?: number) => AgentMeeting ? (
     <Suspense fallback={<p className="lv-loading" role="status">Loading Agent meeting…</p>}>
-      <AgentMeeting active={active && visible} projectRoot={projectRoot} mode={mode} />
+      <AgentMeeting active={active && visible} projectRoot={projectRoot} mode={mode} startRequest={startRequest} />
     </Suspense>
   ) : null;
+  const officePanel = (visible: boolean, actions: { openAgent(): void; startAgent(): void }) => (
+    <Suspense fallback={<p className="lv-loading" role="status">Loading AI Office…</p>}>
+      <AgentOffice
+        active={active && visible}
+        projectRoot={projectRoot}
+        deps={officeDeps}
+        onOpenAgentMeeting={actions.openAgent}
+        onStartAgentMeeting={actions.startAgent}
+      />
+    </Suspense>
+  );
   const hubPanel = (visible: boolean) => (
     <Suspense fallback={<p className="lv-loading" role="status">Loading Hub Agent…</p>}>
       <HubAgent
@@ -46,15 +64,16 @@ export default function Live({ active, projectRoot, mode }: SectionProps) {
       <HubSessions onOpenHub={openHub} />
     </Suspense>
   );
-  // NOTE: over SSH, Duet offers Agent meeting and Hub Agent. Meeting capture reads this Mac's meeting apps and writes
-  // notes locally, which has no server counterpart (capture_* stay local-only in ssh_parity.rs).
+  // NOTE: over SSH, Duet offers Agent meeting, AI Office and Hub Agent. Meeting capture reads this Mac's meeting apps
+  // and writes notes locally, which has no server counterpart (capture_* stay local-only in ssh_parity.rs).
   if (mode === "ssh") {
-    return <LiveTabs online={undefined} agent={agentOn ? agentPanel : null} hub={hubPanel} sessions={sessionPanel} />;
+    return <LiveTabs online={undefined} agent={agentOn ? agentPanel : null} office={agentOn ? officePanel : null} hub={hubPanel} sessions={sessionPanel} />;
   }
   return (
     <LiveTabs
       online={<LiveScreen active={active} deps={deps} />}
       agent={agentOn ? agentPanel : null}
+      office={agentOn ? officePanel : null}
       hub={hubPanel}
       sessions={sessionPanel}
       onCaptureRequest={onCaptureRequest}

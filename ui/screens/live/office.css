@@ -1,0 +1,126 @@
+/* The AI Office tab: a full-bleed 3D command room. A small glass HUD and on-demand glass overlays
+   sit above the scene; there is no persistent side or bottom card. Colours come from the theme
+   tokens; sizes follow the Settings scale on .st-root (ui/screens/settings/settings.css), which the
+   lazy Office entry loads with meeting.css. */
+.of-screen.st-root { position: relative; display: block; height: 100%; min-height: 0; overflow: hidden; padding: 0; background: var(--tok-color-body); font-size: 13px; }
+.of-room { position: absolute; inset: 0; }
+.of-stage { position: absolute; inset: 0; overflow: hidden; background: radial-gradient(120% 100% at 50% 0%, color-mix(in srgb, var(--tok-color-accent) 18%, var(--tok-color-surface)) 0%, var(--tok-color-surface) 64%); }
+.of-canvas { display: block; width: 100%; height: 100%; }
+
+/* The only persistent chrome is one compact floating Agents button over the scene. The top of the
+   room stays clear for the wall dashboards, which carry the project and the roster. */
+.of-hud { position: absolute; right: 12px; bottom: 12px; z-index: 30; display: flex; pointer-events: none; }
+.of-hud-agents { pointer-events: auto; display: inline-flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--tok-color-border) 78%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--tok-color-surface) 64%, transparent); -webkit-backdrop-filter: blur(16px) saturate(140%); backdrop-filter: blur(16px) saturate(140%); box-shadow: 0 10px 30px color-mix(in srgb, #000 22%, transparent); color: var(--tok-color-text); font: inherit; font-weight: 600; cursor: pointer; }
+.of-hud-agents:hover { border-color: var(--tok-color-accent); background: color-mix(in srgb, var(--tok-color-accent) 14%, var(--tok-color-surface)); }
+.of-hud-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--tok-color-accent); color: var(--tok-color-on-accent); font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.of-label { margin: 0; color: var(--tok-color-text-muted); font-size: 11px; font-weight: 600; letter-spacing: .5px; text-transform: uppercase; }
+.of-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+/* The scene's own DOM labels (above the canvas, pointer-free) pick up the same state words as the
+   roster: selected and answering/error have a border, never colour alone in the accessible list. */
+.of-scene-label { border: 1px solid transparent; box-shadow: 0 1px 4px rgba(0, 0, 0, .35); }
+.of-scene-label[data-selected="true"] { border-color: var(--tok-color-accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--tok-color-accent) 55%, transparent), 0 2px 10px rgba(0, 0, 0, .4); }
+.of-scene-label[data-status="answering"] { border-color: var(--tok-color-warning); }
+.of-scene-label[data-status="error"] { border-color: var(--tok-color-danger); }
+
+/* A WebGL failure replaces the scene with the full-screen accessible roster, not a card at the side. */
+.of-fallback { position: absolute; inset: 0; z-index: 20; display: flex; justify-content: center; overflow: auto; padding: 18px 16px 24px; background: var(--tok-color-body); }
+.of-fallback-inner { display: flex; flex-direction: column; gap: 12px; width: min(760px, 100%); min-height: 0; }
+.of-fallback-note { margin: 0; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--tok-color-warning) 45%, var(--tok-color-border)); border-radius: 10px; background: color-mix(in srgb, var(--tok-color-warning) 12%, var(--tok-color-surface)); color: var(--tok-color-text); font-size: 12px; line-height: 1.45; }
+
+/* On-demand glass overlays are true app-level modals: the fixed backdrop covers the Duet rail and
+   app toolbar, blocks pointer input and sits below the shared AgentDialog. */
+.of-overlay-backdrop { position: fixed; inset: 0; z-index: 900; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(0 0 0 / 45%); }
+.of-overlay-backdrop[data-kind="agent"] { justify-content: flex-end; }
+.of-overlay { position: relative; display: flex; flex-direction: column; width: min(560px, 100%); max-height: calc(100vh - 32px); min-height: 0; border: 1px solid color-mix(in srgb, var(--tok-color-border) 70%, transparent); border-radius: 16px; background: color-mix(in srgb, var(--tok-color-surface) 82%, transparent); -webkit-backdrop-filter: blur(20px) saturate(150%); backdrop-filter: blur(20px) saturate(150%); box-shadow: 0 28px 80px rgb(0 0 0 / 45%); }
+.of-overlay[data-kind="agent"] { width: min(430px, 100%); }
+.of-overlay[data-kind="roster"] { width: min(620px, 100%); }
+.of-overlay-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 1px solid color-mix(in srgb, var(--tok-color-border) 70%, transparent); }
+.of-overlay-title { margin: 0; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.of-overlay-body { display: flex; flex-direction: column; gap: 12px; min-height: 0; padding: 14px 16px 16px; overflow-y: auto; }
+.of-overlay-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-top: 10px; border-top: 1px solid var(--tok-color-border); }
+.of-agent-status { display: flex; align-items: center; }
+
+/* The accessible roster: the same agents, statuses and actions as the scene. Each seat is a row a
+   keyboard user can tab through, and every status carries its word beside its colour. */
+.of-roster-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.of-roster-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.of-count { margin: 0; color: var(--tok-color-text-muted); font-size: 12px; }
+.of-roster { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.of-roster-seat { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; padding: 8px; border: 1px solid var(--tok-color-border); border-radius: 10px; background: color-mix(in srgb, var(--tok-color-surface2) 82%, transparent); }
+.of-roster-seat[data-selected="true"] { border-color: var(--tok-color-accent); background: color-mix(in srgb, var(--tok-color-accent) 12%, var(--tok-color-surface)); }
+.of-roster-seat[data-status="answering"] { border-color: color-mix(in srgb, var(--tok-color-warning) 60%, var(--tok-color-border)); }
+.of-roster-seat[data-status="error"] { border-color: color-mix(in srgb, var(--tok-color-danger) 60%, var(--tok-color-border)); }
+.of-roster-seat .of-actions { flex: 1 1 100%; }
+.of-roster-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-top: 8px; border-top: 1px solid var(--tok-color-border); }
+.of-agent-text { display: flex; flex: 1 1 140px; flex-direction: column; min-width: 0; }
+.of-agent-name { font-weight: 600; overflow-wrap: anywhere; }
+.of-agent-detail { color: var(--tok-color-text-muted); font-size: 11px; overflow-wrap: anywhere; }
+.of-selected { display: inline-flex; align-items: center; padding: 1px 8px; border: 1px solid color-mix(in srgb, var(--tok-color-accent) 55%, var(--tok-color-border)); border-radius: 999px; background: color-mix(in srgb, var(--tok-color-accent) 16%, transparent); color: var(--tok-color-text); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.of-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.of-status { --tint: var(--tok-color-text-muted); display: inline-flex; gap: 5px; align-items: center; padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--tint) 14%, transparent); color: var(--tint); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.of-status[data-status="available"] { --tint: var(--tok-color-success); }
+.of-status[data-status="answering"] { --tint: var(--tok-color-warning); }
+.of-status[data-status="error"] { --tint: var(--tok-color-danger); }
+.of-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+/* The selected agent's overlay: its role facts, the ask box and conversation, and the meeting shortcuts. */
+.of-facts { display: grid; gap: 4px; margin: 0; }
+.of-facts > div { display: grid; grid-template-columns: minmax(56px, auto) minmax(0, 1fr); gap: 8px; }
+.of-facts dt { color: var(--tok-color-text-muted); font-size: 11px; font-weight: 600; }
+.of-facts dd { min-width: 0; margin: 0; font-size: 12px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.of-ask { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.of-turns { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.of-turn { display: flex; flex-direction: column; gap: 6px; }
+.of-question { align-self: flex-end; max-width: 88%; margin: 0; padding: 6px 10px; border-radius: 12px 4px 12px 12px; background: color-mix(in srgb, var(--tok-color-accent) 22%, var(--tok-color-surface)); line-height: 1.45; overflow-wrap: anywhere; }
+.of-question-name { margin-right: 8px; color: var(--tok-color-text-muted); font-size: 10px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; }
+.of-answer { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--tok-color-border); border-radius: 4px 12px 12px 12px; background: var(--tok-color-surface2); line-height: 1.5; overflow-wrap: anywhere; }
+.of-answer-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.of-speaker { font-weight: 600; }
+.of-tag { --tint: var(--tok-color-text-muted); display: inline-flex; gap: 5px; align-items: center; padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--tint) 14%, transparent); color: var(--tint); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.of-tag[data-status="ok"] { --tint: var(--tok-color-success); }
+.of-tag[data-status="warn"] { --tint: var(--tok-color-warning); }
+.of-tag[data-status="fail"] { --tint: var(--tok-color-danger); }
+.of-answer-text { margin: 0; white-space: pre-wrap; }
+.of-evidence { color: var(--tok-color-text-muted); font-size: 12px; }
+.of-evidence summary { font-weight: 600; cursor: pointer; }
+.of-evidence ul { display: flex; flex-direction: column; gap: 2px; margin: 6px 0 0; padding-left: 18px; }
+.of-answer-foot { margin: 4px 0 0; color: var(--tok-color-text-muted); font-size: 11px; }
+.of-turn-error { margin: 0; padding: 6px 10px; border: 1px solid color-mix(in srgb, var(--tok-color-danger) 45%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--tok-color-danger) 10%, transparent); color: var(--tok-color-danger); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.of-typing { display: inline-flex; gap: 8px; align-items: center; color: var(--tok-color-text-muted); font-size: 12px; }
+.of-dots { display: inline-flex; gap: 3px; }
+.of-dots i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .4; }
+.of-compose { display: flex; gap: 8px; align-items: flex-end; }
+.of-input { flex: 1; min-width: 0; min-height: 44px; padding: 8px 10px; line-height: 1.4; resize: none; }
+.of-allow { display: flex; flex-direction: column; gap: 8px; }
+.of-roster-body .st-btn, .of-overlay .st-btn { min-height: 28px; padding: 0 10px; }
+.of-screen :focus-visible { outline: 2px solid var(--tok-color-accent); outline-offset: 2px; }
+
+/* Decorative motion runs only while the tab is active; reduced motion stops it entirely. */
+@media (prefers-reduced-motion: no-preference) {
+  .of-screen[data-active] .of-roster-seat { transition: border-color .15s, background-color .15s; }
+  .of-screen[data-active] .of-status[data-status="answering"] .of-dot { animation: of-pulse 1.2s infinite ease-in-out; }
+  .of-screen[data-active] .of-dots i { animation: of-blink 1.2s infinite ease-in-out; }
+  .of-screen[data-active] .of-dots i:nth-child(2) { animation-delay: .2s; }
+  .of-screen[data-active] .of-dots i:nth-child(3) { animation-delay: .4s; }
+  .of-screen[data-active] .of-answer { animation: of-in .18s ease-out; }
+}
+@keyframes of-pulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+@keyframes of-blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+@keyframes of-in { from { opacity: 0; transform: translateY(2px); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .of-screen *, .of-screen *::before, .of-screen *::after { animation: none !important; transition: none !important; }
+}
+
+/* A narrow window: the overlays use the whole panel and the fallback/roster stacks cleanly. */
+@media (max-width: 860px) {
+  .of-hud { right: 8px; bottom: 8px; }
+  .of-overlay-backdrop { padding: 8px; }
+  .of-overlay[data-kind="agent"] { width: min(390px, 100%); }
+  .of-fallback { padding: 12px 10px 18px; }
+}
+@media (max-width: 640px) {
+  .of-overlay-backdrop { align-items: stretch; justify-content: stretch; padding: 8px; }
+  .of-overlay, .of-overlay[data-kind="agent"], .of-overlay[data-kind="roster"] { width: 100%; max-height: calc(100vh - 16px); border-radius: 12px; }
+}

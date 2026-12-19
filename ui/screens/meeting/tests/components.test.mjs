@@ -221,6 +221,15 @@ test("with the user as Moderator: a note opens the meeting, the user's messages 
   assert.match(screen({ initialChat: chat({ type: "ask", text: "hello", to: null }) }), /<li class="mt-msg" data-role="user"><div class="mt-bubble">hello<\/div><\/li>/);
 });
 
+test("the agent editor is shared with the AI Office, not local to the meeting screen", async () => {
+  const { readFileSync } = await import("node:fs");
+  const screen = readFileSync(new URL("../MeetingScreen.tsx", import.meta.url), "utf8");
+  const editor = readFileSync(new URL("../AgentEditor.tsx", import.meta.url), "utf8");
+  assert.match(editor, /export function AgentDialog/);
+  assert.match(screen, /from "\.\/AgentEditor\.tsx"/);
+  assert.doesNotMatch(screen, /function AgentDialog/);
+});
+
 test("the microphone: a Speak button beside the message box where the host has Dictation, none elsewhere", () => {
   const dictation = { available: true, start: async () => {}, stop: async () => {} };
   const out = screen({ deps: deps({ dictation }), initialChat: chat() });
@@ -229,4 +238,63 @@ test("the microphone: a Speak button beside the message box where the host has D
   assert.match(screen({ deps: deps({ dictation }), initialChat: chat({ type: "ask", text: "status?", to: "Code agent" }) }), /class="st-btn mt-mic"[^>]*disabled=""/, "not while an agent is asked");
   assert.doesNotMatch(screen({ initialChat: chat() }), /mt-mic/);
   assert.doesNotMatch(screen({ deps: deps({ dictation }) }), /mt-mic/, "no message box before the meeting starts");
+});
+
+const roster = (id, name) => ({ agents: [{ id, name, source: "docs", folder: "", skillId: "skills/meeting-docs", template: "" }] });
+
+test("a shared roster change refreshes an idle meeting at once and waits while a meeting is open", () => {
+  const start = M.DEFAULT_AGENTS;
+  const first = roster("custom-first", "First");
+  const second = roster("custom-second", "Second");
+  const idle = M.applyRosterChange("idle", start, first);
+  assert.equal(idle.agents, first, "an idle meeting takes the new roster");
+  assert.equal(idle.pending, null);
+  const running = M.applyRosterChange("open", start, first);
+  assert.equal(running.agents, start, "the open meeting keeps its starting roster");
+  assert.equal(running.pending, first, "the first change waits for the close");
+  const latest = M.applyRosterChange("open", running.agents, second);
+  assert.equal(latest.agents, start);
+  assert.equal(latest.pending, second, "the latest change wins while the meeting runs");
+  const stillOpen = M.applyRosterPhase("open", latest.agents, latest.pending);
+  assert.equal(stillOpen.agents, start);
+  assert.equal(stillOpen.pending, second);
+  const closed = M.applyRosterPhase("ended", latest.agents, latest.pending);
+  assert.equal(closed.agents, second, "the latest roster is applied after the meeting closes");
+  assert.equal(closed.pending, null);
+  const nothingPending = M.applyRosterPhase("ended", start, null);
+  assert.equal(nothingPending.agents, start);
+  assert.equal(nothingPending.pending, null);
+});
+
+test("MeetingScreen subscribes to the shared roster and holds it while a meeting is open", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../MeetingScreen.tsx", import.meta.url), "utf8");
+  assert.match(src, /import \{[^}]*subscribeAgents[^}]*\} from "\.\/agents\.ts"/);
+  assert.match(src, /return subscribeAgents\(projectRoot, \(next\) => \{/);
+  assert.match(src, /const held = applyRosterChange\(phaseRef\.current, agentsRef\.current, next\)/);
+  assert.match(src, /pendingRoster\.current = held\.pending/);
+  assert.match(src, /const held = applyRosterPhase\(chat\.phase, agentsRef\.current, pendingRoster\.current\)/);
+  assert.match(src, /\}, \[projectRoot\]\);/, "the subscription belongs to the project");
+});
+
+test("an office start request waits for the Agent tab, restarts an ended meeting, and runs once per increase", () => {
+  const root = "/work/demo";
+  assert.deepEqual(M.takeStartRequest(0, 1, false, root, "idle", false), { seen: 0, start: "none" }, "inactive leaves the request pending");
+  assert.deepEqual(M.takeStartRequest(0, 1, false, root, "ended", false), { seen: 0, start: "none" }, "inactive leaves an ended restart pending");
+  assert.deepEqual(M.takeStartRequest(0, 1, true, root, "idle", false), { seen: 1, start: "now" });
+  assert.deepEqual(M.takeStartRequest(0, 1, true, root, "ended", false), { seen: 1, start: "new" }, "an ended meeting is started again");
+  assert.deepEqual(M.takeStartRequest(0, 1, true, root, "open", false), { seen: 1, start: "none" }, "an open meeting consumes the request");
+  assert.deepEqual(M.takeStartRequest(0, 1, true, root, "idle", true), { seen: 1, start: "none" }, "a busy auto meeting consumes the request");
+  assert.deepEqual(M.takeStartRequest(1, 1, true, root, "idle", false), { seen: 1, start: "none" }, "the same request runs once");
+  assert.deepEqual(M.takeStartRequest(1, 2, true, root, "idle", false), { seen: 2, start: "now" }, "a new increase runs");
+  assert.deepEqual(M.takeStartRequest(0, 1, true, null, "idle", false), { seen: 1, start: "none" }, "no project consumes the request");
+});
+
+test("MeetingScreen consumes an office start request only after the Agent tab is active and restarts an ended meeting", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../MeetingScreen.tsx", import.meta.url), "utf8");
+  assert.match(src, /const next = takeStartRequest\(startRequestSeen\.current, startRequest \?\? 0, active, projectRoot, chat\.phase, autoBusy\);/);
+  assert.match(src, /startRequestSeen\.current = next\.seen;/);
+  assert.match(src, /if \(next\.start === "new"\) dispatch\(\{ type: "reset" \}\);/);
+  assert.match(src, /startRef\.current\(\);/);
 });
