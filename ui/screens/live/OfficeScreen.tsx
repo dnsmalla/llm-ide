@@ -459,8 +459,8 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
   }, [sceneState]);
 
   const fallback = active && sceneStatus === "unavailable";
-  // Office overlays make the room inert; the shared AgentDialog brings its own fixed backdrop, so the
-  // room is not made inert twice when an edit/add dialog is open.
+  // Every dialog in front of the office makes the room inert, including the shared Add/Edit
+  // AgentDialog. It is a sibling of the room, so making the room inert does not inert the dialog itself.
   const overlayOpen = rosterOpen || selectedAgent !== null;
   const modalOpen = overlayOpen || editing !== undefined;
 
@@ -505,7 +505,7 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
 
   return (
     <section ref={rootRef} className="of-screen st-root" aria-label="AI Office" data-active={active ? "true" : undefined}>
-      <div className="of-room" aria-hidden={overlayOpen ? "true" : undefined} inert={overlayOpen ? true : undefined}>
+      <div className="of-room" aria-hidden={modalOpen ? "true" : undefined} inert={modalOpen ? true : undefined}>
         <div className="of-stage">
           {/* A theme switch disposes the old renderer; keying the canvas gives the new room a fresh
               element, so it never tries to reuse the context the disposed renderer just lost. */}

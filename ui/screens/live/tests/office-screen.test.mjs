@@ -284,12 +284,11 @@ test("a post-mount WebGL failure moves focus into the fallback and announces it 
   assert.match(src, /data-live="fallback">\{fallback \? FALLBACK_MESSAGE : ""\}/);
 });
 
-test("office overlays make the room inert, but the shared AgentDialog brings its own modal layer", () => {
+test("every office dialog makes the room inert, including the shared AgentDialog", () => {
   const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
   assert.match(src, /const overlayOpen = rosterOpen \|\| selectedAgent !== null;/);
-  assert.doesNotMatch(src, /const overlayOpen = rosterOpen \|\| selectedAgent !== null \|\| editing/);
-  assert.match(src, /<div className="of-room" aria-hidden=\{overlayOpen \? "true" : undefined\} inert=\{overlayOpen \? true : undefined\}>/);
   assert.match(src, /const modalOpen = overlayOpen \|\| editing !== undefined;/);
+  assert.match(src, /<div className="of-room" aria-hidden=\{modalOpen \? "true" : undefined\} inert=\{modalOpen \? true : undefined\}>/);
 });
 
 test("Add and Edit close the lower office overlay before the shared AgentDialog opens", () => {
