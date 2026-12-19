@@ -136,7 +136,7 @@ test("the office start action opens the Agent tab and raises the start request; 
   const src = readFileSync(new URL("../LiveTabs.tsx", import.meta.url), "utf8");
   assert.match(src, /const \[startRequest, setStartRequest\] = useState\(0\)/);
   assert.match(src, /const startAgent = \(\) => \{[\s\S]*?choose\("agent"\)[\s\S]*?setStartRequest\(\(n\) => n \+ 1\)/);
-  assert.match(src, /agent\(shown === "agent", startRequest\)/);
+  assert.match(src, /agent\(shown === "agent", \{ startRequest, command, onStatus: reportMeeting \}\)/);
   assert.doesNotMatch(src, /startRequestSeen|subscribeAgents/, "the tab only carries the request; the meeting consumes it");
 });
 
@@ -158,8 +158,32 @@ test("the office start request is passed through Meeting to MeetingScreen and st
   assert.match(meeting, /<MeetingScreen[\s\S]*?startRequest=\{startRequest\}/);
   assert.match(screen, /startRequest\?: number/);
   assert.match(screen, /const startRequestSeen = useRef\(0\)/);
-  assert.match(screen, /const next = takeStartRequest\(startRequestSeen\.current, startRequest \?\? 0, active, projectRoot, chat\.phase, autoBusy\);/);
+  assert.match(screen, /const next = takeStartRequest\(startRequestSeen\.current, startRequest \?\? 0, active, projectRoot, chat\.phase, autoBusy, saved\?\.state === "saving"\);/);
   assert.match(screen, /startRequestSeen\.current = next\.seen;/);
   assert.match(screen, /if \(next\.start === "new"\) dispatch\(\{ type: "reset" \}\);/);
   assert.match(screen, /startRef\.current\(\);/);
+});
+
+test("the office control sends a command without switching tabs, and the meeting status comes back to the office", () => {
+  const src = readFileSync(new URL("../LiveTabs.tsx", import.meta.url), "utf8");
+  const control = src.match(/const control = \(kind: MeetingCommandKind\) => (.*);/);
+  assert.ok(control, "the office control is one line");
+  assert.match(control[1], /setCommand\(/);
+  assert.doesNotMatch(control[1], /choose\(|setTab\(/, "a control command never switches the tab");
+  assert.match(src, /const reportMeeting = useCallback\(\(status: MeetingStatus\) => setMeetingStatus\(status\), \[\]\);/, "the status callback is stable, so the meeting does not re-report in a loop");
+  assert.match(src, /officeView\(shown === "office", \{ openAgent, startAgent, meeting: meetingStatus, control \}\)/);
+});
+
+test("the office receives the meeting status and a control function, and starts nothing when only controlling", () => {
+  const seen = [];
+  html(h(M.LiveTabs, {
+    online: online(),
+    initialTab: "office",
+    agent: () => h("p", null, "agent body"),
+    office: (visible, actions) => {
+      seen.push([actions.meeting, typeof actions.control]);
+      return h("p", null, "office body");
+    },
+  }));
+  assert.deepEqual(seen, [[null, "function"]], "no meeting is reported until the Agent meeting mounts and reports");
 });

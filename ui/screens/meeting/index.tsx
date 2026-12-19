@@ -10,10 +10,11 @@ import { readAgents, readModerator, writeAgents, writeModerator } from "./agents
 import { invokeHost, isHostAvailable } from "../shell/host.ts";
 import { isMacPlatform } from "../chat/Composer.tsx";
 import { createVoice, readSound, readVoices, writeSound } from "./speech.ts";
+import type { MeetingCommand, MeetingStatus } from "./meeting-control.ts";
 
 const run: MeetingRunDeps = { core, projectId: (root) => registeredProjectId(core, root) };
 
-export default function Meeting({ active, projectRoot, mode, startRequest }: SectionProps & { startRequest?: number }) {
+export default function Meeting({ active, projectRoot, mode, startRequest, command, onStatus }: SectionProps & { startRequest?: number; command?: MeetingCommand; onStatus?(status: MeetingStatus): void }) {
   const deps = useMemo<MeetingDeps>(() => ({
     ask: (root, question, to, args, signal) => askAgent(run, root, question, to, args, signal),
     runAgents: (root, args, signal) => runAgentMeeting(run, root, args, signal),
@@ -46,5 +47,5 @@ export default function Meeting({ active, projectRoot, mode, startRequest }: Sec
       stop: () => invokeHost<void>("stop_system_dictation"),
     },
   }), [mode]);
-  return <MeetingScreen active={active} projectRoot={projectRoot} deps={deps} startRequest={startRequest} />;
+  return <MeetingScreen active={active} projectRoot={projectRoot} deps={deps} startRequest={startRequest} command={command} onStatus={onStatus} />;
 }

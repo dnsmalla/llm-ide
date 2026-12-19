@@ -112,8 +112,21 @@ export function officeDashboardSummary({ project, agents, selectedId, statuses =
 }
 
 export interface OfficeTurn { question: string; answer: AgentReply | null; error: string | null }
+/** The text a question reads when a newer question replaces it before its answer arrives. */
+export const CANCELLED_TURN = "Cancelled: replaced by another question";
+/** The turns that count as conversation: a cancelled question is shown but is not history and does not set status. */
+export function officeLiveTurns(turns: readonly OfficeTurn[]): OfficeTurn[] {
+  return turns.filter((turn) => turn.error !== CANCELLED_TURN);
+}
+/** A question still waiting (no answer, no error) when its request was replaced reads as cancelled, never pending forever. */
+export function cancelPendingTurn(turns: Record<string, OfficeTurn[]>, agentId: string, index: number): Record<string, OfficeTurn[]> {
+  const list = turns[agentId];
+  const turn = list?.[index];
+  if (!list || !turn || turn.answer !== null || turn.error !== null) return turns;
+  return { ...turns, [agentId]: list.map((t, i) => (i === index ? { ...t, error: CANCELLED_TURN } : t)) };
+}
 export function officeHistory(turns: readonly OfficeTurn[]): string[] {
-  const lines = turns.slice(-10).flatMap((turn) => [
+  const lines = officeLiveTurns(turns).slice(-10).flatMap((turn) => [
     `You\t${turn.question}`,
     ...(turn.answer ? [`${turn.answer.speaker}\t${turn.answer.text}`] : []),
   ]);

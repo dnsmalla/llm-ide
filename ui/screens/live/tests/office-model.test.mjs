@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_AGENTS, MAX_AGENTS, removeAgent } from "../../meeting/agents.ts";
+import { CANCELLED_TURN, cancelPendingTurn, officeLiveTurns } from "../office-model.ts";
 import {
   MAX_OFFICE_AGENTS,
   OFFICE_DESKS,
@@ -138,4 +139,29 @@ test("office history uses the existing transcript format and bounds itself", () 
   assert.equal(history.at(-2), "You\tquestion 19");
   assert.equal(history.at(-1), "Docs agent\tanswer 19");
   assert.ok(history.length <= 40);
+});
+
+test("a pending question replaced by a newer one reads as cancelled; answered and failed turns are left alone", () => {
+  const pending = { question: "q1", answer: null, error: null };
+  const answered = { question: "q0", answer: { speaker: "Docs agent", text: "ok" }, error: null };
+  const turns = { docs: [answered, pending] };
+  const next = cancelPendingTurn(turns, "docs", 1);
+  assert.equal(next.docs[1].error, CANCELLED_TURN);
+  assert.equal(next.docs[1].question, "q1");
+  assert.equal(pending.error, null, "the input is not mutated");
+  assert.equal(next.docs[0], answered, "an answered turn keeps its object");
+  assert.equal(cancelPendingTurn(next, "docs", 1), next, "an already-cancelled turn changes nothing");
+  assert.equal(cancelPendingTurn({ docs: [{ question: "x", answer: null, error: "boom" }] }, "docs", 0).docs[0].error, "boom", "a failed turn keeps its error");
+  assert.equal(cancelPendingTurn(turns, "docs", 5), turns, "an index past the list changes nothing");
+  assert.equal(cancelPendingTurn(turns, "missing", 0), turns, "an unknown agent changes nothing");
+});
+
+test("a cancelled question is shown but is neither history nor a live turn, so it cannot set the agent's status", () => {
+  const cancelled = { question: "old", answer: null, error: CANCELLED_TURN };
+  const answered = { question: "kept", answer: { speaker: "Docs agent", text: "yes", facts: [], status: null, note: null, model: null }, error: null };
+  const failed = { question: "broke", answer: null, error: "network down" };
+  assert.deepEqual(officeLiveTurns([cancelled, answered, failed]), [answered, failed]);
+  const history = officeHistory([cancelled, answered]);
+  assert.deepEqual(history, ["You\tkept", "Docs agent\tyes"]);
+  assert.match(CANCELLED_TURN, /^Cancelled: replaced by another question$/);
 });

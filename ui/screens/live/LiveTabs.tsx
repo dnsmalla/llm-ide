@@ -1,17 +1,21 @@
 // The Duet section's workspace. Meeting capture records a live meeting; Agent meeting is the project status meeting;
 // AI Office shows the same agents at desks; Hub Agent is the always-on assistant. All panels stay mounted and the
 // hidden ones are only hidden: a capture keeps running while another tab shows, and a running meeting is not cancelled.
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import type { MeetingCommand, MeetingCommandKind, MeetingStatus } from "../meeting/meeting-control.ts";
+
+/** What the Agent meeting panel is told: a start request, the office's command, and where it reports its status. */
+export interface AgentControl { startRequest?: number; command?: MeetingCommand; onStatus?(status: MeetingStatus): void }
 
 export type LiveTab = "online" | "agent" | "office" | "hub";
 
 export interface LiveTabsProps {
   /** The Meeting capture panel. Always mounted. Absent over SSH, where capture has no server counterpart. */
   online?: ReactNode;
-  /** The Agent meeting panel for its current visibility and the AI Office's start request. Mounted on first open, then kept. */
-  agent: ((visible: boolean, startRequest?: number) => ReactNode) | null;
-  /** The AI Office panel, beside its Agent meeting. Receives the tab actions; it is shown only when Agent meeting is available. Mounted on first open, then kept. */
-  office?: ((visible: boolean, actions: { openAgent(): void; startAgent(): void }) => ReactNode) | null;
+  /** The Agent meeting panel for its current visibility, the AI Office's start request and control command. Mounted on first open, then kept. */
+  agent: ((visible: boolean, control?: AgentControl) => ReactNode) | null;
+  /** The AI Office panel, beside its Agent meeting. Receives the tab actions and the meeting's status and control; it is shown only when Agent meeting is available. Mounted on first open, then kept. */
+  office?: ((visible: boolean, actions: { openAgent(): void; startAgent(): void; meeting: MeetingStatus | null; control(kind: MeetingCommandKind): void }) => ReactNode) | null;
   /** The Hub Agent panel. Mounted on first open, then kept. */
   hub?: ((visible: boolean) => ReactNode) | null;
   /** Optional Hub session list for the workspace sidebar. `openHub` switches the main window to the Hub tab. */
@@ -64,6 +68,11 @@ export function LiveTabs({ online, agent, office, hub, sessions, onCaptureReques
   const [hubOpened, setHubOpened] = useState(initialTab === "hub" || (online === undefined && agent === null && hub !== undefined));
   // The AI Office's start button only carries a request; the Agent meeting tab consumes it. Opening the tab never starts.
   const [startRequest, setStartRequest] = useState(0);
+  // The office's control of a mounted meeting: a command per click (it never switches tabs), and the meeting's status back.
+  const [command, setCommand] = useState<MeetingCommand | undefined>(undefined);
+  const [meetingStatus, setMeetingStatus] = useState<MeetingStatus | null>(null);
+  const reportMeeting = useCallback((status: MeetingStatus) => setMeetingStatus(status), []);
+  const control = (kind: MeetingCommandKind) => setCommand((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind }));
   useEffect(() => onCaptureRequest?.(() => setTab("online")), [onCaptureRequest]);
   const officeView = agent && office ? office : null;
   const tabs: LiveTab[] = [
@@ -131,12 +140,12 @@ export function LiveTabs({ online, agent, office, hub, sessions, onCaptureReques
         {online !== undefined && <div id="lv-panel-online" role="tabpanel" aria-labelledby="lv-tab-online" className="lv-panel" hidden={shown !== "online"}>{online}</div>}
         {agent && (
           <div id="lv-panel-agent" role="tabpanel" aria-labelledby="lv-tab-agent" className="lv-panel" hidden={shown !== "agent"}>
-            {agentOpened && agent(shown === "agent", startRequest)}
+            {agentOpened && agent(shown === "agent", { startRequest, command, onStatus: reportMeeting })}
           </div>
         )}
         {officeView && (
           <div id="lv-panel-office" role="tabpanel" aria-labelledby="lv-tab-office" className="lv-panel" hidden={shown !== "office"}>
-            {officeOpened && officeView(shown === "office", { openAgent, startAgent })}
+            {officeOpened && officeView(shown === "office", { openAgent, startAgent, meeting: meetingStatus, control })}
           </div>
         )}
         {hub && (

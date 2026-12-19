@@ -166,6 +166,6 @@ test("theme changes recreate the scene without a second renderer dependency", ()
   assert.match(screen, /officeSceneTheme\(/);
   assert.match(screen, /MutationObserver/);
   assert.match(screen, /attributeFilter:\s*\["data-theme"\]/);
-  assert.match(screen, /}, \[active, theme\]\);/);
+  assert.match(screen, /}, \[active, theme, sceneRetry\]\);/);
   assert.match(screen, /createOfficeScene\(canvas, sceneStateRef\.current, \{[\s\S]*?\}, theme\)/);
 });

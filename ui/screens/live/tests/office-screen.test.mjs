@@ -52,6 +52,8 @@ const screen = (props = {}) => html(h(M.OfficeScreen, {
   deps: fakeOfficeDeps(),
   onOpenAgentMeeting: noop,
   onStartAgentMeeting: noop,
+  meeting: null,
+  onControlMeeting: noop,
   ...props,
 }));
 const count = (out, re) => (out.match(re) ?? []).length;
@@ -69,6 +71,8 @@ const roster = (agents = DEFAULT_AGENTS, over = {}) => html(h(M.OfficeRoster, {
   onAdd: noop,
   onOpenMeeting: noop,
   onStartMeeting: noop,
+  meeting: null,
+  onControlMeeting: noop,
   ...over,
 }));
 
@@ -101,7 +105,7 @@ test("the accessible roster lists every shared agent, its status and Select/Edit
   }
   assert.match(out, /aria-label="Add agent"/);
   assert.match(out, /aria-label="Open the Agent meeting tab"/);
-  assert.match(out, /aria-label="Open the Agent meeting tab and start the meeting"/);
+  assert.match(out, /aria-label="Start agent meeting: open the Agent meeting tab and start it"/);
   assert.match(out, /class="of-roster"[^>]*aria-label="Agents in the office"/);
   assert.match(out, /Available/);
 });
@@ -142,7 +146,7 @@ test("without a project the compact Agents button remains and the roster cannot 
   assert.match(out, /aria-label="Open the agent roster, 4 of 8 workstations used"/);
   const noProject = roster(DEFAULT_AGENTS, { projectRoot: null });
   assert.match(noProject, /<button[^>]*disabled=""[^>]*aria-label="Add agent"/);
-  assert.match(noProject, /<button[^>]*disabled=""[^>]*aria-label="Open the Agent meeting tab and start the meeting"/);
+  assert.match(noProject, /<button[^>]*disabled=""[^>]*aria-label="Start agent meeting: open the Agent meeting tab and start it"/);
   assert.match(noProject, /aria-label="Open the Agent meeting tab"/);
 });
 
@@ -188,8 +192,8 @@ test("the screen passes the project name, real status summary and theme mode int
   assert.match(src, /officeProjectName\(projectRoot\)/);
   assert.match(src, /createOfficeScene\(canvas, sceneStateRef\.current, \{[\s\S]*?\}, theme\)/);
   assert.match(src, /statuses,\s*summary,/);
-  assert.match(src, /}, \[active, theme\]\);/);
-  assert.match(src, /<canvas key=\{theme\}/, "a theme switch gets a fresh canvas instead of a lost context");
+  assert.match(src, /}, \[active, theme, sceneRetry\]\);/);
+  assert.match(src, /<canvas key=\{`\$\{theme\}-\$\{sceneRetry\}`\}/, "a theme switch or a retry gets a fresh canvas instead of a lost context");
   // The project label lives on the wall summary and in the HUD's accessible Agents button, not in a header.
   assert.match(src, /officeDashboardSummary\(\{ project: projectLabel, agents, selectedId, statuses \}\)/);
   assert.doesNotMatch(src, /of-hud-project|of-hud-title/);
@@ -242,7 +246,8 @@ test("the agent overlay is a focused modal with a close button and the agent's p
   assert.match(src, /label=\{`Edit \$\{selectedAgent\.name\}`\}>Edit agent<\/Button>/);
   assert.match(src, /label=\{agents\.agents\.length <= 1 \? `Remove \$\{selectedAgent\.name\} \(a meeting needs at least one agent\)` : `Remove \$\{selectedAgent\.name\} from the office`\}>Remove agent<\/Button>/);
   assert.match(src, /onClick=\{onOpenAgentMeeting\} label="Open the Agent meeting tab">Open Agent meeting<\/Button>/);
-  assert.match(src, /onClick=\{startAgentMeeting\} disabled=\{!projectRoot\}[^>]*label="Open the Agent meeting tab and start the meeting">Start agent meeting<\/Button>/);
+  assert.match(src, /<OfficeMeetingControls meeting=\{meeting\} projectRoot=\{projectRoot\} live=\{false\} onStart=\{startAgentMeeting\}/);
+  assert.match(src, /onClick=\{onStart\} disabled=\{!ready \|\| !actions\.start\}[^>]*label="Start agent meeting: open the Agent meeting tab and start it">Start agent meeting<\/Button>/);
 });
 
 test("the Agents overlay is the accessible roster path and selecting an agent closes it into the agent overlay", () => {
@@ -336,5 +341,97 @@ test("the roster and agent overlay Start buttons call the click-time unlock help
   const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
   assert.match(src, /startAgentMeetingFromOffice\(voice, readSound\(\), onStartAgentMeeting\)/);
   assert.match(src, /onStartMeeting=\{startAgentMeeting\}/);
-  assert.match(src, /onClick=\{startAgentMeeting\} disabled=\{!projectRoot\}[^>]*label="Open the Agent meeting tab and start the meeting">Start agent meeting<\/Button>/);
+  assert.match(src, /<OfficeMeetingControls meeting=\{meeting\} projectRoot=\{projectRoot\} live=\{false\} onStart=\{startAgentMeeting\}/);
+  assert.match(src, /onClick=\{onStart\} disabled=\{!ready \|\| !actions\.start\}[^>]*label="Start agent meeting: open the Agent meeting tab and start it">Start agent meeting<\/Button>/);
+});
+
+test("the roster and selected-agent panel render the meeting controls and keep Open Agent meeting", () => {
+  const out = roster(DEFAULT_AGENTS, { meeting: { phase: "open", busy: false, canSave: true, saving: false } });
+  assert.match(out, /aria-label="Open the Agent meeting tab">Open Agent meeting/);
+  assert.match(out, /<p class="of-meeting-status" aria-live="polite">In progress<\/p>/);
+  assert.match(out, /<button[^>]*aria-label="End meeting: close the Agent meeting"/);
+  assert.match(out, /<button[^>]*aria-label="Ask everyone: every agent in the meeting reports"/);
+  assert.match(out, /<button[^>]*disabled=""[^>]*aria-label="Save to Library: file the ended meeting"/);
+  const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
+  assert.equal(count(src, /<OfficeMeetingControls/g), 2, "the roster and the agent panel both render the controls");
+  assert.match(src, /onControlMeeting=\{onControlMeeting\}/);
+});
+
+test("the meeting controls are disabled per the office rules: no meeting, a busy meeting, an ended meeting that cannot be saved, no project", () => {
+  const none = roster();
+  assert.match(none, /<p class="of-meeting-status" aria-live="polite">Meeting not opened yet<\/p>/);
+  assert.match(none, /<button[^>]*disabled=""[^>]*aria-label="End meeting: close the Agent meeting"/);
+  assert.match(none, /<button[^>]*disabled=""[^>]*aria-label="Ask everyone: every agent in the meeting reports"/);
+  assert.match(none, /<button[^>]*disabled=""[^>]*aria-label="Save to Library: file the ended meeting"/);
+  assert.match(none, /<button(?![^>]*disabled)[^>]*aria-label="Start agent meeting: open the Agent meeting tab and start it"/);
+
+  const busy = roster(DEFAULT_AGENTS, { meeting: { phase: "open", busy: true, canSave: false, saving: false } });
+  assert.match(busy, /In progress, agents are working/);
+  assert.match(busy, /<button[^>]*disabled=""[^>]*aria-label="Ask everyone: every agent in the meeting reports"/);
+  assert.match(busy, /<button(?![^>]*disabled)[^>]*aria-label="End meeting: close the Agent meeting"/);
+
+  const ended = roster(DEFAULT_AGENTS, { meeting: { phase: "ended", busy: false, canSave: false, saving: false } });
+  assert.match(ended, /Ended/);
+  assert.match(ended, /<button[^>]*disabled=""[^>]*aria-label="Save to Library: file the ended meeting"/);
+
+  const saveable = roster(DEFAULT_AGENTS, { meeting: { phase: "ended", busy: false, canSave: true, saving: false } });
+  assert.match(saveable, /<button(?![^>]*disabled)[^>]*aria-label="Save to Library: file the ended meeting"/);
+
+  const noProject = roster(DEFAULT_AGENTS, { projectRoot: null, meeting: { phase: "open", busy: false, canSave: false, saving: false } });
+  assert.match(noProject, /<button[^>]*disabled=""[^>]*aria-label="End meeting: close the Agent meeting"/);
+  assert.match(noProject, /<button[^>]*disabled=""[^>]*aria-label="Start agent meeting: open the Agent meeting tab and start it"/);
+});
+
+test("Start agent meeting is off while the meeting is open, and only the roster announces the status live", () => {
+  const open = roster(DEFAULT_AGENTS, { meeting: { phase: "open", busy: false, canSave: false, saving: false, saved: false } });
+  assert.match(open, /<button[^>]*disabled=""[^>]*aria-label="Start agent meeting: open the Agent meeting tab and start it"/);
+  assert.equal(count(open, /aria-live="polite"/g), 1, "one live status in the roster");
+  const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
+  assert.match(src, /<OfficeMeetingControls meeting=\{meeting\} projectRoot=\{projectRoot\} live onStart/);
+  assert.match(src, /<OfficeMeetingControls meeting=\{meeting\} projectRoot=\{projectRoot\} live=\{false\} onStart/);
+});
+
+test("the office control buttons send a command through onControlMeeting and never switch tabs", () => {
+  const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
+  assert.match(src, /onClick=\{\(\) => onControl\("end"\)\}/);
+  assert.match(src, /onClick=\{\(\) => onControl\("askEveryone"\)\}/);
+  assert.match(src, /onClick=\{\(\) => onControl\("save"\)\}/);
+});
+
+test("closing the Add/Edit editor puts focus back on the HUD after the room is live again, not on the body", () => {
+  const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
+  assert.match(src, /const getRestoreFocus = useCallback\(\(\): HTMLElement \| null => \{/, "the restore target is stable");
+  assert.match(src, /if \(wasEditing\.current && !isEditing\) getRestoreFocus\(\)\?\.focus\(\);/);
+  assert.match(src, /\}, \[editing, getRestoreFocus\]\);/);
+});
+
+test("a lost 3D context shows the fallback and Retry 3D view builds a fresh scene instead of restoring in place", () => {
+  const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
+  const scene = readFileSync(new URL("../office-scene.ts", import.meta.url), "utf8");
+  assert.match(src, /const \[sceneRetry, setSceneRetry\] = useState\(0\);/);
+  assert.match(src, /\}, \[active, theme, sceneRetry\]\);/, "the scene effect re-runs on retry");
+  assert.match(src, /onClick=\{\(\) => setSceneRetry\(\(n\) => n \+ 1\)\}[^>]*label="Retry 3D view: start the room again">Retry 3D view</, "the retry button is in the fallback");
+  assert.match(src, /onUnavailable: \(\) => \{[\s\S]*?setSceneStatus\("unavailable"\);/, "a lost context still shows the fallback");
+  assert.match(scene, /callbacks\.onUnavailable\?\.\(\);/, "the scene reports the loss through onUnavailable");
+});
+
+test("the allow-and-ask button is disabled while the folder is being allowed, and nothing starts after unmount", () => {
+  const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
+  assert.match(src, /const \[allowing, setAllowing\] = useState\(false\);/);
+  assert.match(src, /if \(!projectRoot \|\| !blocked \|\| allowing\) return;/);
+  assert.match(src, /onClick=\{allowAndAsk\} disabled=\{allowing\}/);
+  assert.match(src, /if \(!mounted\.current\) return;\n\s+setAllowing\(false\);/);
+  assert.match(src, /useEffect\(\(\) => \{ mounted\.current = true; return \(\) => \{ mounted\.current = false; \}; \}, \[\]\);/);
+});
+
+test("a question replaced by a newer one is shown as cancelled, through the shared pure helper", () => {
+  const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
+  assert.match(src, /if \(previousTurn\) setTurns\(\(prev\) => cancelPendingTurn\(prev, previousTurn\.agentId, previousTurn\.index\)\);/);
+});
+
+test("a folder-blocked question is cancelled when a new ask replaces it, and the status reads only live turns", () => {
+  const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
+  assert.match(src, /const blockedRef = useRef<BlockedAsk \| null>\(null\);\n\s+blockedRef\.current = blocked;/);
+  assert.match(src, /const orphan = blockedRef\.current;[\s\S]*?if \(orphan\) setTurns\(\(prev\) => cancelPendingTurn\(prev, orphan\.agentId, orphan\.turnIndex\)\);/);
+  assert.match(src, /const list = officeLiveTurns\(turns\[agent\.id\] \?\? \[\]\);/);
 });

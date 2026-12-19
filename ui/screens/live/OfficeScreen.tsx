@@ -3,7 +3,7 @@
 // accessible roster, and every action remains reachable without the canvas. The office asks one
 // selected agent through the existing meeting task with that agent's bounded history, and never
 // starts the meeting itself — it switches to the Agent meeting tab.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button, StatusBanner, useDialogFocus } from "@llmide/ui-kit";
 import { AgentDialog } from "../meeting/AgentEditor.tsx";
 import {
@@ -23,6 +23,8 @@ import { createVoice, readSound, type SoundPrefs, type Voice } from "../meeting/
 import {
   officeDashboardSummary,
   officeDesks,
+  cancelPendingTurn,
+  officeLiveTurns,
   officeHistory,
   officeProjectName,
   officeSceneTheme,
@@ -33,6 +35,7 @@ import {
 } from "./office-model.ts";
 import type { OfficeDeps } from "./office-host.ts";
 import { createOfficeScene, webglAvailable, type OfficeScene, type OfficeSceneState } from "./office-scene.ts";
+import { officeMeetingActions, type MeetingCommandKind, type MeetingStatus } from "../meeting/meeting-control.ts";
 
 export interface OfficeScreenProps {
   active: boolean;
@@ -40,6 +43,10 @@ export interface OfficeScreenProps {
   deps: OfficeDeps;
   onOpenAgentMeeting(): void;
   onStartAgentMeeting(): void;
+  /** The Agent meeting's status, or null before it is opened. */
+  meeting: MeetingStatus | null;
+  /** Sends one control command to the mounted Agent meeting; it never switches tabs. */
+  onControlMeeting(kind: MeetingCommandKind): void;
 }
 
 type SceneStatus = "idle" | "ready" | "unavailable";
@@ -67,6 +74,29 @@ export function startAgentMeetingFromOffice(voice: Pick<Voice, "unlock">, sound:
   handoff();
 }
 
+/** The meeting's status line and its control buttons. Each button is enabled only when the meeting would take it now. */
+// `live` is set on one instance only (the roster), so a screen reader hears the status once, not once per mount.
+export function OfficeMeetingControls({ meeting, projectRoot, live, onStart, onControl }: {
+  meeting: MeetingStatus | null;
+  projectRoot: string | null;
+  live: boolean;
+  onStart(): void;
+  onControl(kind: MeetingCommandKind): void;
+}) {
+  const actions = officeMeetingActions(meeting);
+  const ready = projectRoot !== null;
+  // Accessible names start with the visible text, so a voice user hears the same words the sighted user sees.
+  return (
+    <div className="of-meeting-controls">
+      <p className="of-meeting-status" aria-live={live ? "polite" : undefined}>{actions.label}</p>
+      <Button onClick={onStart} disabled={!ready || !actions.start} label="Start agent meeting: open the Agent meeting tab and start it">Start agent meeting</Button>
+      <Button onClick={() => onControl("end")} disabled={!ready || !actions.end} label="End meeting: close the Agent meeting">End meeting</Button>
+      <Button onClick={() => onControl("askEveryone")} disabled={!ready || !actions.askEveryone} label="Ask everyone: every agent in the meeting reports">Ask everyone</Button>
+      <Button onClick={() => onControl("save")} disabled={!ready || !actions.save} label="Save to Library: file the ended meeting">Save to Library</Button>
+    </div>
+  );
+}
+
 export interface OfficeRosterProps {
   agents: MeetingAgents;
   statusOf(id: string): AgentStatus;
@@ -80,6 +110,8 @@ export interface OfficeRosterProps {
   onAdd(): void;
   onOpenMeeting(): void;
   onStartMeeting(): void;
+  meeting: MeetingStatus | null;
+  onControlMeeting(kind: MeetingCommandKind): void;
 }
 
 /**
@@ -99,6 +131,8 @@ export function OfficeRoster({
   onAdd,
   onOpenMeeting,
   onStartMeeting,
+  meeting,
+  onControlMeeting,
 }: OfficeRosterProps) {
   const atMax = agents.agents.length >= MAX_AGENTS;
   const canManage = projectRoot !== null && asking === null;
@@ -137,7 +171,7 @@ export function OfficeRoster({
       </ul>
       <div className="of-roster-actions">
         <Button onClick={onOpenMeeting} label="Open the Agent meeting tab">Open Agent meeting</Button>
-        <Button onClick={onStartMeeting} disabled={projectRoot === null} label="Open the Agent meeting tab and start the meeting">Start agent meeting</Button>
+        <OfficeMeetingControls meeting={meeting} projectRoot={projectRoot} live onStart={onStartMeeting} onControl={onControlMeeting} />
       </div>
     </div>
   );
@@ -186,7 +220,7 @@ function OfficeOverlay({ kind, title, titleId, closeLabel, getRestoreFocus, onCl
   );
 }
 
-export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, onStartAgentMeeting }: OfficeScreenProps) {
+export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, onStartAgentMeeting, meeting, onControlMeeting }: OfficeScreenProps) {
   const [agents, setAgents] = useState<MeetingAgents>(() => (projectRoot ? deps.readAgents(projectRoot) : DEFAULT_AGENTS));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [rosterOpen, setRosterOpen] = useState(false);
@@ -199,6 +233,8 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
   const [error, setError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const [sceneStatus, setSceneStatus] = useState<SceneStatus>("idle");
+  // Bumped by "Retry 3D view": a fresh canvas and scene. A lost context is never restored in place.
+  const [sceneRetry, setSceneRetry] = useState(0);
   // The shell writes the app's theme as data-theme on the root; the scene follows that attribute.
   const [theme, setTheme] = useState<OfficeThemeMode>(() => officeSceneTheme(typeof document === "undefined" ? null : document.documentElement.dataset.theme));
   const rootRef = useRef<HTMLElement | null>(null);
@@ -207,6 +243,14 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
   const sceneRef = useRef<OfficeScene | null>(null);
   const agentsButtonRef = useRef<HTMLButtonElement | null>(null);
   const askAbort = useRef<AbortController | null>(null);
+  // The turn the one in-flight question will answer, so a replaced question can be marked cancelled.
+  const askTurn = useRef<{ agentId: string; index: number } | null>(null);
+  // The blocked turn (folder not allowed) as of the last render, so a new ask can cancel it without a stale closure.
+  const blockedRef = useRef<BlockedAsk | null>(null);
+  blockedRef.current = blocked;
+  const [allowing, setAllowing] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const agentsRef = useRef(agents);
   agentsRef.current = agents;
   const projectRootRef = useRef(projectRoot);
@@ -219,8 +263,8 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
       if (asking === agent.id) {
         out[agent.id] = "answering";
       } else {
-        const list = turns[agent.id];
-        const last = list && list.length > 0 ? list[list.length - 1] : null;
+        const list = officeLiveTurns(turns[agent.id] ?? []);
+        const last = list.length > 0 ? list[list.length - 1] : null;
         out[agent.id] = last?.error ? "error" : "available";
       }
     }
@@ -342,8 +386,18 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
     if (!projectRoot) return;
     const ac = new AbortController();
     const previous = askAbort.current;
+    const previousTurn = askTurn.current;
+    // A folder-blocked question that a new ask replaces never gets its answer either; it reads as cancelled.
+    const orphan = blockedRef.current;
+    blockedRef.current = null;
+    if (orphan) setTurns((prev) => cancelPendingTurn(prev, orphan.agentId, orphan.turnIndex));
     askAbort.current = ac;
-    previous?.abort();
+    askTurn.current = { agentId: agent.id, index: turnIndex };
+    if (previous) {
+      previous.abort();
+      // The replaced question never gets its answer; it is shown as cancelled rather than pending forever.
+      if (previousTurn) setTurns((prev) => cancelPendingTurn(prev, previousTurn.agentId, previousTurn.index));
+    }
     setAsking(agent.id);
     setError(null);
     setBlocked(null);
@@ -351,12 +405,14 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
       (reply) => {
         if (askAbort.current !== ac) return;
         askAbort.current = null;
+        askTurn.current = null;
         setAsking(null);
         updateTurn(agent.id, turnIndex, { answer: reply, error: null });
       },
       (e: unknown) => {
         if (askAbort.current !== ac) return;
         askAbort.current = null;
+        askTurn.current = null;
         setAsking(null);
         if (needsFolderAllowed(e)) {
           // The question stays unanswered until the folder is allowed; the overlay offers that one step.
@@ -384,16 +440,23 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
   };
 
   const allowAndAsk = () => {
-    if (!projectRoot || !blocked) return;
+    if (!projectRoot || !blocked || allowing) return;
     const retry = blocked;
+    setAllowing(true);
     deps.allowProject(projectRoot).then(
       () => {
+        // Nothing starts after the office has unmounted.
+        if (!mounted.current) return;
+        setAllowing(false);
         setBlocked(null);
+        blockedRef.current = null;
         const agent = agentsRef.current.agents.find((a) => a.id === retry.agentId);
         if (!agent) { setError("That agent is no longer in the office."); return; }
         runAsk(agent, retry.question, retry.turnIndex, retry.history);
       },
       (e: unknown) => {
+        if (!mounted.current) return;
+        setAllowing(false);
         setBlocked(null);
         setError(deps.describeError(e));
       },
@@ -451,7 +514,7 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
       scene.dispose();
       setSceneStatus("idle");
     };
-  }, [active, theme]);
+  }, [active, theme, sceneRetry]);
 
   // Hiding the tab disposes the scene above; changing the roster, selection or ask state only updates it.
   useEffect(() => {
@@ -481,11 +544,19 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
   const selectedBlocked = blocked && selectedAgent && blocked.agentId === selectedAgent.id ? blocked : null;
   const selectedCanManage = projectRoot !== null && asking === null;
   const selectedCanRemove = selectedCanManage && agents.agents.length > 1;
-  const getRestoreFocus = (): HTMLElement | null => {
+  const getRestoreFocus = useCallback((): HTMLElement | null => {
     if (agentsButtonRef.current?.isConnected) return agentsButtonRef.current;
     if (fallbackRef.current?.isConnected) return fallbackRef.current;
     return null;
-  };
+  }, []);
+  // Closing the Add/Edit editor unmounts it while the room was inert, and AgentDialog then restores focus to the body.
+  // This runs after that commit, when the room is live again, and puts focus back on the HUD (or the fallback).
+  const wasEditing = useRef(false);
+  useEffect(() => {
+    const isEditing = editing !== undefined;
+    if (wasEditing.current && !isEditing) getRestoreFocus()?.focus();
+    wasEditing.current = isEditing;
+  }, [editing, getRestoreFocus]);
   const roster = (
     <OfficeRoster
       agents={agents}
@@ -500,6 +571,8 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
       onAdd={openAdd}
       onOpenMeeting={onOpenAgentMeeting}
       onStartMeeting={startAgentMeeting}
+      meeting={meeting}
+      onControlMeeting={onControlMeeting}
     />
   );
 
@@ -509,7 +582,7 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
         <div className="of-stage">
           {/* A theme switch disposes the old renderer; keying the canvas gives the new room a fresh
               element, so it never tries to reuse the context the disposed renderer just lost. */}
-          {active && <canvas key={theme} ref={canvasRef} className="of-canvas" aria-hidden="true" />}
+          {active && <canvas key={`${theme}-${sceneRetry}`} ref={canvasRef} className="of-canvas" aria-hidden="true" />}
           {!fallback && (
             <div className="of-hud">
               <button ref={agentsButtonRef} type="button" className="of-hud-agents" aria-haspopup="dialog"
@@ -527,6 +600,7 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
             aria-label="AI Office fallback roster" aria-describedby="of-fallback-note" tabIndex={-1}>
             <div className="of-fallback-inner">
               <p id="of-fallback-note" className="of-fallback-note">{FALLBACK_MESSAGE}</p>
+              <div className="of-actions"><Button tone="primary" onClick={() => setSceneRetry((n) => n + 1)} label="Retry 3D view: start the room again">Retry 3D view</Button></div>
               {roster}
             </div>
           </div>
@@ -609,7 +683,7 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
           {selectedBlocked && projectRoot && (
             <div className="of-allow">
               <StatusBanner severity="warning" message={ALLOW_MESSAGE} />
-              <div className="of-actions"><Button tone="primary" onClick={allowAndAsk}>Allow this folder and ask again</Button></div>
+              <div className="of-actions"><Button tone="primary" onClick={allowAndAsk} disabled={allowing}>Allow this folder and ask again</Button></div>
             </div>
           )}
           {error && <StatusBanner severity="error" message={error} onDismiss={() => setError(null)} />}
@@ -619,7 +693,7 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
             <Button onClick={() => removeFromOffice(selectedAgent.id)} disabled={!selectedCanRemove}
               label={agents.agents.length <= 1 ? `Remove ${selectedAgent.name} (a meeting needs at least one agent)` : `Remove ${selectedAgent.name} from the office`}>Remove agent</Button>
             <Button onClick={onOpenAgentMeeting} label="Open the Agent meeting tab">Open Agent meeting</Button>
-            <Button onClick={startAgentMeeting} disabled={!projectRoot} label="Open the Agent meeting tab and start the meeting">Start agent meeting</Button>
+            <OfficeMeetingControls meeting={meeting} projectRoot={projectRoot} live={false} onStart={startAgentMeeting} onControl={onControlMeeting} />
           </div>
         </OfficeOverlay>
       )}

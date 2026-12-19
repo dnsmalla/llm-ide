@@ -287,13 +287,15 @@ test("an office start request waits for the Agent tab, restarts an ended meeting
   assert.deepEqual(M.takeStartRequest(0, 1, true, root, "idle", true), { seen: 1, start: "none" }, "a busy auto meeting consumes the request");
   assert.deepEqual(M.takeStartRequest(1, 1, true, root, "idle", false), { seen: 1, start: "none" }, "the same request runs once");
   assert.deepEqual(M.takeStartRequest(1, 2, true, root, "idle", false), { seen: 2, start: "now" }, "a new increase runs");
+  assert.deepEqual(M.takeStartRequest(0, 1, true, root, "idle", false, true), { seen: 0, start: "none" }, "a save in flight keeps the request pending");
+  assert.deepEqual(M.takeStartRequest(0, 1, true, root, "idle", false, false), { seen: 1, start: "now" }, "no save in flight starts");
   assert.deepEqual(M.takeStartRequest(0, 1, true, null, "idle", false), { seen: 1, start: "none" }, "no project consumes the request");
 });
 
 test("MeetingScreen consumes an office start request only after the Agent tab is active and restarts an ended meeting", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../MeetingScreen.tsx", import.meta.url), "utf8");
-  assert.match(src, /const next = takeStartRequest\(startRequestSeen\.current, startRequest \?\? 0, active, projectRoot, chat\.phase, autoBusy\);/);
+  assert.match(src, /const next = takeStartRequest\(startRequestSeen\.current, startRequest \?\? 0, active, projectRoot, chat\.phase, autoBusy, saved\?\.state === "saving"\);/);
   assert.match(src, /startRequestSeen\.current = next\.seen;/);
   assert.match(src, /if \(next\.start === "new"\) dispatch\(\{ type: "reset" \}\);/);
   assert.match(src, /startRef\.current\(\);/);

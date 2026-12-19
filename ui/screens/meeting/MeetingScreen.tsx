@@ -11,6 +11,7 @@ import { DEFAULT_AGENTS, MAX_AGENTS, attendees, meetingArgs, removeAgent, remove
 import { AgentDialog } from "./AgentEditor.tsx";
 import { EMPTY_CHAT, MAX_SAVED_LINES, MODERATOR, STATUS_LABEL, USER, chatReducer, forEveryone, historyLines, initials, spokenText, transcriptLines, worthSaving, type AgentReply, type ChatAction, type ChatMessage, type ChatState, type ModeratorKind } from "./chat.ts";
 import { createMeetingFlow, type FlowIo } from "./flow.ts";
+import { takeCommand, type MeetingCommand, type MeetingStatus } from "./meeting-control.ts";
 import { chosenVoice, voiceIndexFor, voiceOrder, type SoundPrefs, type Voice, type VoiceChoices } from "./speech.ts";
 
 export interface MeetingDeps {
@@ -68,8 +69,9 @@ export interface StartRequestStep { seen: number; start: "none" | "now" | "new" 
  * the tab is shown. Once active, an open meeting or a busy auto meeting consumes it without starting; an ended
  * meeting is reset and started again.
  */
-export function takeStartRequest(seen: number, request: number, active: boolean, projectRoot: string | null, phase: ChatState["phase"], autoBusy: boolean): StartRequestStep {
-  if (request <= seen || !active) return { seen, start: "none" };
+export function takeStartRequest(seen: number, request: number, active: boolean, projectRoot: string | null, phase: ChatState["phase"], autoBusy: boolean, saving = false): StartRequestStep {
+  // A save still in flight keeps the request pending, so a new meeting never starts while the old one is being filed.
+  if (request <= seen || !active || saving) return { seen, start: "none" };
   if (!projectRoot || phase === "open" || autoBusy) return { seen: request, start: "none" };
   return { seen: request, start: phase === "ended" ? "new" : "now" };
 }
@@ -170,7 +172,7 @@ function Message({ message, tone, speaking }: { message: ChatMessage; tone: numb
   );
 }
 
-export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_CHAT, initialAdding = false, initialNeedsAllow = false, startRequest }: {
+export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_CHAT, initialAdding = false, initialNeedsAllow = false, startRequest, command, onStatus }: {
   active: boolean;
   projectRoot: string | null;
   deps: MeetingDeps;
@@ -179,6 +181,10 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
   initialNeedsAllow?: boolean;
   /** The AI Office's "Start agent meeting" request; increases once per request. */
   startRequest?: number;
+  /** The AI Office's control command (end, ask everyone, save); each sequence number runs at most once. */
+  command?: MeetingCommand;
+  /** Reports the meeting's status to the AI Office whenever it changes. */
+  onStatus?(status: MeetingStatus): void;
 }) {
   const [chat, apply] = useReducer(chatReducer, initialChat);
   // The chat as of the last action, kept in step with every dispatch (the reducer is pure): a round asks its next agent
@@ -431,12 +437,12 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
   startRef.current = start;
   const startRequestSeen = useRef(0);
   useEffect(() => {
-    const next = takeStartRequest(startRequestSeen.current, startRequest ?? 0, active, projectRoot, chat.phase, autoBusy);
+    const next = takeStartRequest(startRequestSeen.current, startRequest ?? 0, active, projectRoot, chat.phase, autoBusy, saved?.state === "saving");
     startRequestSeen.current = next.seen;
     if (next.start === "none") return;
     if (next.start === "new") dispatch({ type: "reset" });
     startRef.current();
-  }, [startRequest, active, projectRoot, chat.phase, autoBusy, dispatch]);
+  }, [startRequest, active, projectRoot, chat.phase, autoBusy, dispatch, saved?.state]);
   const stopWaiting = () => {
     flow.stop();
     dispatch({ type: "failed" });
@@ -465,6 +471,27 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
       (e: unknown) => { if (saveAbort.current === ac) { saveAbort.current = null; setSaved({ state: "failed", text: e instanceof Error ? e.message : String(e) }); } },
     );
   };
+  // The AI Office's commands run the latest end/ask/save of this render, never a stale closure.
+  const commandActions = useRef({ end, askEveryone, save });
+  commandActions.current = { end, askEveryone, save };
+  const canSave = worthSaving(chat.messages);
+  const saving = saved?.state === "saving";
+  const isFiled = saved?.state === "done";
+  const busy = chat.waiting !== null || autoBusy;
+  // A command is taken even while the tab is hidden: the office controls the meeting from its own tab.
+  const commandSeen = useRef(command?.seq ?? 0);
+  useEffect(() => {
+    const next = takeCommand(commandSeen.current, command, { phase: chat.phase, busy, canSave, saving, saved: isFiled }, projectRoot);
+    commandSeen.current = next.seen;
+    if (next.run === "end") commandActions.current.end();
+    else if (next.run === "askEveryone") commandActions.current.askEveryone();
+    else if (next.run === "save") commandActions.current.save();
+  }, [command, projectRoot, chat.phase, busy, canSave, saving, isFiled]);
+  const onStatusRef = useRef(onStatus);
+  onStatusRef.current = onStatus;
+  useEffect(() => {
+    onStatusRef.current?.({ phase: chat.phase, busy, canSave, saving, saved: isFiled });
+  }, [chat.phase, busy, canSave, saving, isFiled]);
   const allowAndAsk = () => {
     if (!projectRoot || !blocked) return;
     const again = blocked;
