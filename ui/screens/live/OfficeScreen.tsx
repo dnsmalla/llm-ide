@@ -24,6 +24,7 @@ import {
   officeDashboardSummary,
   officeDesks,
   cancelPendingTurn,
+  officeLatestExchange,
   officeLiveTurns,
   officeHistory,
   officeProjectName,
@@ -32,6 +33,7 @@ import {
   type OfficeAgentStatus,
   type OfficeThemeMode,
   type OfficeTurn,
+  type ScreenRect,
 } from "./office-model.ts";
 import type { OfficeDeps } from "./office-host.ts";
 import { createOfficeScene, webglAvailable, type OfficeScene, type OfficeSceneState } from "./office-scene.ts";
@@ -470,12 +472,16 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
 
   // The wall dashboards draw only these facts: the project's name, real workstation/status counts,
   // every roster agent with its status and the selected agent's focus, skill and status.
-  const summary = useMemo(() => officeDashboardSummary({ project: projectLabel, agents, selectedId, statuses }), [
-    projectLabel,
+  const latestExchange = selectedAgent ? officeLatestExchange(turns[selectedAgent.id] ?? []) : null;
+  const latestQuestion = latestExchange?.question ?? null;
+  const latestAnswer = latestExchange?.answer ?? null;
+  const summary = useMemo(() => officeDashboardSummary({
+    project: projectLabel,
     agents,
     selectedId,
     statuses,
-  ]);
+    latest: latestQuestion === null ? null : { question: latestQuestion, answer: latestAnswer },
+  }), [projectLabel, agents, selectedId, statuses, latestQuestion, latestAnswer]);
 
   // The scene's state follows the roster, the selection, the one agent being asked and the summary.
   const sceneState = useMemo<OfficeSceneState>(() => ({
@@ -565,18 +571,26 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
     focusConsoleOnSelect.current = false;
     consoleHeadingRef.current?.focus();
   }, [selectedId]);
-  // The room shifts left and hides name labels under the console. A narrow window's bottom sheet only covers labels.
+  // The command bar covers the bottom of the stage: its live rect hides the name chips under it and lifts the room, and
+  // its height sets the fallback roster's bottom padding. The scene reads the rect at each draw; a resize redraws.
   const consoleOpen = selectedAgent !== null;
   useEffect(() => {
-    const scene = sceneRef.current;
-    if (!scene) return;
     const el = consoleRef.current;
-    if (!el) { scene.setConsoleWidth(0); scene.setObstruction(null); return; }
+    const root = rootRef.current;
+    if (!el) {
+      sceneRef.current?.setObstruction(null);
+      root?.style.removeProperty("--of-bar-h");
+      return;
+    }
+    const rectOf = (): ScreenRect | null => {
+      if (!el.isConnected) return null;
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    };
+    sceneRef.current?.setObstruction(rectOf);
     const sync = () => {
-      const rect = el.getBoundingClientRect();
-      const sheet = typeof window !== "undefined" && window.matchMedia?.("(max-width: 720px)").matches === true;
-      scene.setConsoleWidth(sheet ? 0 : rect.width);
-      scene.setObstruction({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom });
+      root?.style.setProperty("--of-bar-h", `${el.offsetHeight}px`);
+      sceneRef.current?.refresh();
     };
     sync();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(sync);
@@ -630,93 +644,94 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
       {selectedAgent && (
         <aside ref={consoleRef} tabIndex={-1} className="of-console" data-kind="console" aria-label={`${selectedAgent.name} console`}
           onKeyDown={(e) => {
-            // Escape closes the console only while focus is inside it; the room stays live and interactive.
+            // Escape closes the command bar only while focus is inside it; the room stays live and interactive.
             if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeConsole(); }
           }}>
-          <header className="of-console-head">
-            <span className="of-console-avatar" aria-hidden="true">{initials(selectedAgent.name)}</span>
-            <div className="of-console-id">
+          <p className="of-sr" role="status" aria-live="polite" aria-atomic="true" data-live="answer">{announcement}</p>
+          {/* The facts are drawn on the wall screen; this list keeps them for assistive technology. */}
+          <dl className="of-facts of-sr">
+            <div><dt>Source</dt><dd>{SOURCE_LABELS[selectedAgent.source]}</dd></div>
+            {selectedAgent.source === "folder" && (
+              <div><dt>Folder</dt><dd>{selectedAgent.folder === "." ? "The whole project" : selectedAgent.folder}</dd></div>
+            )}
+            <div><dt>Skill</dt><dd>{selectedAgent.skillId}</dd></div>
+            <div><dt>Template</dt><dd>{selectedAgent.template || "Skill default"}</dd></div>
+          </dl>
+          {turnsList.length > 0 ? (
+            <details className="of-conversation" open={turnsList.some((turn) => turn.error !== null)}>
+              <summary>Conversation · {turnsList.length}</summary>
+              <ol className="of-turns" aria-label={`Conversation with ${selectedAgent.name}`}>
+                {turnsList.map((turn, index) => (
+                  <li key={index} className="of-turn" data-status={turn.answer ? "answered" : turn.error ? "error" : "pending"}>
+                    <p className="of-question"><span className="of-question-name">You</span>{turn.question}</p>
+                    {turn.answer && (
+                      <div className="of-answer">
+                        <div className="of-answer-head">
+                          <span className="of-speaker">{turn.answer.speaker}</span>
+                          {turn.answer.status && <span className="of-tag" data-status={turn.answer.status}><span className="of-dot" aria-hidden="true" />{STATUS_LABEL[turn.answer.status]}</span>}
+                        </div>
+                        <p className="of-answer-text">{turn.answer.text}</p>
+                        {turn.answer.facts.length > 0 && (
+                          <details className="of-evidence">
+                            <summary>Evidence</summary>
+                            <ul>{turn.answer.facts.map((fact, i) => <li key={i}>{fact}</li>)}</ul>
+                          </details>
+                        )}
+                        {(turn.answer.note ?? turn.answer.model) && <p className="of-answer-foot">{turn.answer.note ?? `Written by ${turn.answer.model}.`}</p>}
+                      </div>
+                    )}
+                    {turn.error && <p className="of-turn-error" role="alert">{turn.error}</p>}
+                    {!turn.answer && !turn.error && asking === selectedAgent.id && (
+                      <p className="of-typing" role="status">{selectedAgent.name} is answering<span className="of-dots" aria-hidden="true"><i /><i /><i /></span></p>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            </details>
+          ) : (
+            <p className="of-sr">No questions yet. Ask {selectedAgent.name} about its evidence.</p>
+          )}
+
+          {selectedBlocked && projectRoot && (
+            <div className="of-allow">
+              <StatusBanner severity="warning" message={ALLOW_MESSAGE} />
+              <div className="of-actions"><Button tone="primary" onClick={allowAndAsk} disabled={allowing}>Allow this folder and ask again</Button></div>
+            </div>
+          )}
+          {error && <StatusBanner severity="error" message={error} onDismiss={() => setError(null)} />}
+
+          <div className="of-bar">
+            <div className="of-bar-id">
+              <span className="of-console-avatar" aria-hidden="true">{initials(selectedAgent.name)}</span>
               <h2 ref={consoleHeadingRef} tabIndex={-1} id="of-agent-title" className="of-console-name">{selectedAgent.name}</h2>
               <StatusMark status={statusOf(selectedAgent.id)} />
             </div>
-            <Button onClick={closeConsole} label={`Close ${selectedAgent.name}`}>Close</Button>
-          </header>
-          <div className="of-console-body">
-            <p className="of-sr" role="status" aria-live="polite" aria-atomic="true" data-live="answer">{announcement}</p>
-            <dl className="of-facts">
-              <div><dt>Source</dt><dd>{SOURCE_LABELS[selectedAgent.source]}</dd></div>
-              {selectedAgent.source === "folder" && (
-                <div><dt>Folder</dt><dd>{selectedAgent.folder === "." ? "The whole project" : selectedAgent.folder}</dd></div>
-              )}
-              <div><dt>Skill</dt><dd>{selectedAgent.skillId}</dd></div>
-              <div><dt>Template</dt><dd>{selectedAgent.template || "Skill default"}</dd></div>
-            </dl>
-            <section className="of-ask" aria-label={`Ask ${selectedAgent.name}`}>
-              <h3 className="of-label">Ask</h3>
-              {turnsList.length > 0 ? (
-                <ol className="of-turns" aria-label={`Conversation with ${selectedAgent.name}`}>
-                  {turnsList.map((turn, index) => (
-                    <li key={index} className="of-turn" data-status={turn.answer ? "answered" : turn.error ? "error" : "pending"}>
-                      <p className="of-question"><span className="of-question-name">You</span>{turn.question}</p>
-                      {turn.answer && (
-                        <div className="of-answer">
-                          <div className="of-answer-head">
-                            <span className="of-speaker">{turn.answer.speaker}</span>
-                            {turn.answer.status && <span className="of-tag" data-status={turn.answer.status}><span className="of-dot" aria-hidden="true" />{STATUS_LABEL[turn.answer.status]}</span>}
-                          </div>
-                          <p className="of-answer-text">{turn.answer.text}</p>
-                          {turn.answer.facts.length > 0 && (
-                            <details className="of-evidence">
-                              <summary>Evidence</summary>
-                              <ul>{turn.answer.facts.map((fact, i) => <li key={i}>{fact}</li>)}</ul>
-                            </details>
-                          )}
-                          {(turn.answer.note ?? turn.answer.model) && <p className="of-answer-foot">{turn.answer.note ?? `Written by ${turn.answer.model}.`}</p>}
-                        </div>
-                      )}
-                      {turn.error && <p className="of-turn-error" role="alert">{turn.error}</p>}
-                      {!turn.answer && !turn.error && asking === selectedAgent.id && (
-                        <p className="of-typing" role="status">{selectedAgent.name} is answering<span className="of-dots" aria-hidden="true"><i /><i /><i /></span></p>
-                      )}
-                    </li>
-                  ))}
-                </ol>
-              ) : <p className="of-agent-detail">No questions yet. Ask {selectedAgent.name} about its evidence.</p>}
-              <div className="of-compose">
-                <textarea
-                  className="st-input of-input"
-                  rows={2}
-                  value={draft}
-                  maxLength={1000}
-                  placeholder={`Ask ${selectedAgent.name} about its evidence`}
-                  aria-label={`Ask ${selectedAgent.name} a question`}
-                  onChange={(e) => setDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
-                      ask();
-                    }
-                  }}
-                />
-                <Button tone="primary" onClick={ask} disabled={!projectRoot || asking !== null || draft.trim() === ""}>Ask</Button>
-              </div>
+            <section className="of-compose" aria-label={`Ask ${selectedAgent.name}`}>
+              <textarea
+                className="st-input of-input"
+                rows={1}
+                value={draft}
+                maxLength={1000}
+                placeholder={`Ask ${selectedAgent.name} about its evidence`}
+                aria-label={`Ask ${selectedAgent.name} a question`}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    ask();
+                  }
+                }}
+              />
+              <Button tone="primary" onClick={ask} disabled={!projectRoot || asking !== null || draft.trim() === ""}>Ask</Button>
             </section>
-
-            {selectedBlocked && projectRoot && (
-              <div className="of-allow">
-                <StatusBanner severity="warning" message={ALLOW_MESSAGE} />
-                <div className="of-actions"><Button tone="primary" onClick={allowAndAsk} disabled={allowing}>Allow this folder and ask again</Button></div>
-              </div>
-            )}
-            {error && <StatusBanner severity="error" message={error} onDismiss={() => setError(null)} />}
-
-            <div className="of-overlay-actions">
+            <div className="of-bar-actions">
               <Button onClick={() => openEdit(selectedAgent)} disabled={!selectedCanManage} label={`Edit ${selectedAgent.name}`}>Edit agent</Button>
               <Button onClick={() => removeFromOffice(selectedAgent.id)} disabled={!selectedCanRemove}
                 label={agents.agents.length <= 1 ? `Remove ${selectedAgent.name} (a meeting needs at least one agent)` : `Remove ${selectedAgent.name} from the office`}>Remove agent</Button>
               <Button onClick={onOpenAgentMeeting} label="Open the Agent meeting tab">Open Agent meeting</Button>
               <OfficeMeetingControls meeting={meeting} projectRoot={projectRoot} live={false} onStart={startAgentMeeting} onControl={onControlMeeting} />
             </div>
+            <Button onClick={closeConsole} label={`Close ${selectedAgent.name}`}>Close</Button>
           </div>
         </aside>
       )}

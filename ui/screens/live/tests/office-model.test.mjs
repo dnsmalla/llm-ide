@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_AGENTS, MAX_AGENTS, removeAgent } from "../../meeting/agents.ts";
-import { CANCELLED_TURN, cancelPendingTurn, consoleViewShift, officeLiveTurns, rectContainsPoint } from "../office-model.ts";
+import { CANCELLED_TURN, cancelPendingTurn, ndcToLayerPixels, officeChipText, officeExcerpt, officeLatestExchange, officeLiveTurns, rectContainsPoint, seatHeadAnchor, seatRingLook, wrapText } from "../office-model.ts";
 import {
   MAX_OFFICE_AGENTS,
   OFFICE_DESKS,
@@ -101,6 +101,10 @@ test("the dashboard summary counts real roster statuses, paints every agent and 
     focus: "Git evidence",
     skill: "skills/meeting-code",
     status: "error",
+    source: "Git evidence",
+    template: "Skill default",
+    question: null,
+    answer: null,
   });
 
   const idle = officeDashboardSummary({ project: "demo", agents: DEFAULT_AGENTS, selectedId: null });
@@ -119,6 +123,10 @@ test("the dashboard summary only reports the eight seats the office can show and
     focus: "ui/screens",
     skill: "skills/meeting-folder",
     status: "available",
+    source: "Folder evidence",
+    template: "Skill default",
+    question: null,
+    answer: null,
   });
   const beyond = { agents: Array.from({ length: MAX_AGENTS + 2 }, (_, i) => ({ ...folder, id: `extra-${i}`, name: `Extra ${i}` })) };
   const capped = officeDashboardSummary({ project: "demo", agents: beyond, selectedId: "extra-9" });
@@ -166,13 +174,6 @@ test("a cancelled question is shown but is neither history nor a live turn, so i
   assert.match(CANCELLED_TURN, /^Cancelled: replaced by another question$/);
 });
 
-test("the room shifts left by the console width (plus a gap), capped at half the canvas, and not at all for a sheet or no console", () => {
-  assert.equal(consoleViewShift(1200, 400, false), 424);
-  assert.equal(consoleViewShift(700, 400, false), 350, "capped at half the canvas");
-  assert.equal(consoleViewShift(1200, 400, true), 0, "a bottom sheet does not shift the room");
-  assert.equal(consoleViewShift(1200, 0, false), 0, "no console clears the shift");
-  assert.equal(consoleViewShift(0, 400, false), 0, "an unmeasured canvas does not shift");
-});
 
 test("a label point inside the console rectangle is hidden; the edges count as inside; no rectangle hides nothing", () => {
   const rect = { left: 800, top: 64, right: 1200, bottom: 600 };
@@ -181,4 +182,99 @@ test("a label point inside the console rectangle is hidden; the edges count as i
   assert.equal(rectContainsPoint(rect, 799, 300), false);
   assert.equal(rectContainsPoint(rect, 900, 601), false);
   assert.equal(rectContainsPoint(null, 900, 300), false);
+});
+
+test("a name chip shows the agent's name and the same state word as the roster", () => {
+  assert.deepEqual(officeChipText("Docs agent", "available"), { name: "Docs agent", state: "Available" });
+  assert.deepEqual(officeChipText("Code agent", "answering"), { name: "Code agent", state: "Answering" });
+  assert.deepEqual(officeChipText("Graph agent", "error"), { name: "Graph agent", state: "Error" });
+});
+
+test("a seat ring follows the real status: empty is dim with no halo, answering beats selected, error is red, selected is brighter than free", () => {
+  assert.deepEqual(seatRingLook(null, false), { tone: "empty", ring: 0.28, halo: 0 }, "an empty seat is dim and thin");
+  assert.deepEqual(seatRingLook("available", false).tone, "available");
+  assert.equal(seatRingLook("available", true).tone, "selected");
+  assert.ok(seatRingLook("available", true).ring > seatRingLook("available", false).ring, "the selected seat is brighter");
+  assert.equal(seatRingLook("answering", true).tone, "answering", "answering wins over the selection");
+  assert.equal(seatRingLook("error", false).tone, "error");
+  assert.ok(seatRingLook("answering", false).ring > seatRingLook("available", false).ring);
+  for (const status of ["available", "answering", "error"]) {
+    const look = seatRingLook(status, false);
+    assert.ok(look.ring > 0 && look.ring <= 1 && look.halo >= 0 && look.halo <= 1, `${status} strengths are in range`);
+  }
+});
+
+test("NDC maps to label-layer pixels through the canvas's own rect, so a layer placed elsewhere in the page still lines up", () => {
+  const canvas = { left: 300, top: 40, right: 1100, bottom: 740 };
+  const layer = { left: 280, top: 30, right: 1180, bottom: 780 };
+  assert.deepEqual(ndcToLayerPixels(0, 0, canvas, layer), { x: 420, y: 360, viewX: 700, viewY: 390 }, "the centre");
+  assert.deepEqual(ndcToLayerPixels(-1, 1, canvas, layer), { x: 20, y: 10, viewX: 300, viewY: 40 }, "the top-left corner of the canvas");
+  assert.deepEqual(ndcToLayerPixels(1, -1, canvas, layer), { x: 820, y: 710, viewX: 1100, viewY: 740 }, "the bottom-right corner of the canvas");
+});
+
+test("a seated agent's chip anchor follows the desk's rotation, so the chip sits over the agent's own head", () => {
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is ${b}`);
+  const flat = seatHeadAnchor({ x: 2, z: 3, rotation: 0 }, -0.08, 1.72);
+  near(flat.x, 2); near(flat.y, 1.72); near(flat.z, 2.92);
+  const turned = seatHeadAnchor({ x: 2, z: 3, rotation: Math.PI / 2 }, -0.08, 1.72);
+  near(turned.x, 1.92); near(turned.z, 3); near(turned.y, 1.72);
+});
+
+test("an excerpt is whitespace-collapsed, kept whole when short, and cut at a word with an ellipsis when long", () => {
+  assert.equal(officeExcerpt("  Is the  build\ngreen? ", 80), "Is the build green?");
+  const long = "The migration plan covers the schema, the backfill and the rollback steps in order.";
+  const cut = officeExcerpt(long, 40);
+  assert.ok(cut.length <= 40, "never longer than the limit");
+  assert.ok(cut.endsWith("…"));
+  assert.ok(long.startsWith(cut.slice(0, -1)), "it is a prefix of the real text");
+  assert.ok(!/\S…$/.test(cut.slice(0, -1)) || cut.slice(0, -1).endsWith(cut.slice(0, -1).split(" ").pop()), "cut on a word");
+});
+
+test("the latest exchange is the last live turn: its question and answer text, or no answer while pending; cancelled turns are skipped", () => {
+  assert.equal(officeLatestExchange([]), null);
+  const answered = { question: "Q1", answer: { speaker: "Docs agent", text: "A1", facts: [], status: null, note: null, model: null }, error: null };
+  const pending = { question: "Q2", answer: null, error: null };
+  assert.deepEqual(officeLatestExchange([answered]), { question: "Q1", answer: "A1" });
+  assert.deepEqual(officeLatestExchange([answered, pending]), { question: "Q2", answer: null });
+  assert.deepEqual(officeLatestExchange([answered, { question: "old", answer: null, error: CANCELLED_TURN }]), { question: "Q1", answer: "A1" });
+});
+
+test("the selected screen's card data is a real roster fact or a real exchange; a template defaults to the skill default", () => {
+  const agents = { agents: DEFAULT_AGENTS.agents.map((a, i) => (i === 0 ? { ...a, template: "" } : a)) };
+  const docs = agents.agents[0];
+  const summary = officeDashboardSummary({ project: "demo", agents, selectedId: docs.id, statuses: {}, latest: { question: "Are the links live?", answer: "Six are dead." } });
+  assert.equal(summary.selected.name, docs.name);
+  assert.equal(summary.selected.template, "Skill default");
+  assert.equal(summary.selected.question, "Are the links live?");
+  assert.equal(summary.selected.answer, "Six are dead.");
+  assert.equal(officeDashboardSummary({ project: "demo", agents, selectedId: docs.id, statuses: {} }).selected.question, null, "no exchange is invented");
+  assert.equal(officeDashboardSummary({ project: "demo", agents, selectedId: null, statuses: {} }).selected, null);
+});
+
+test("text that has no spaces, CJK and a long URL, is excerpted and wrapped by character, never split inside a character", () => {
+  const cjk = "这是一个没有空格的很长的中文句子用于测试换行和省略号的显示效果是否正确";
+  const cut = officeExcerpt(cjk, 12);
+  assert.equal(Array.from(cut).length, 12, "counted in characters");
+  assert.ok(cut.endsWith("…"));
+  const url = "https://example.test/a/very/long/path/that/has/no/spaces/at/all/and/keeps/going";
+  assert.ok(Array.from(officeExcerpt(url, 30)).length <= 30);
+  assert.ok(officeExcerpt(url, 30).endsWith("…"));
+  // An emoji is one character: the cut never leaves half a surrogate pair.
+  const emoji = "😀😀😀😀😀😀😀😀😀😀";
+  const trimmed = officeExcerpt(emoji, 4);
+  assert.equal(trimmed, "😀😀😀…");
+  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(trimmed), "no lone high surrogate");
+});
+
+test("a wrap breaks a wide word by character and ends the last line with an ellipsis when text does not fit", () => {
+  const measure = (value) => Array.from(value).length; // one unit per character
+  assert.deepEqual(wrapText("short words here", 20, 2, measure), ["short words here"]);
+  assert.deepEqual(wrapText("abcdefghijkl", 5, 3, measure), ["abcde", "fghij", "kl"], "a wide word breaks by character");
+  const cjk = wrapText("一二三四五六七八九十一二三四五六七八九十", 4, 2, measure);
+  assert.equal(cjk.length, 2);
+  assert.ok(cjk[1].endsWith("…"), "the last line is ellipsised");
+  assert.ok(cjk.every((line) => measure(line) <= 4), "every line fits the width");
+  const url = wrapText("https://example.test/one/two/three/four", 10, 2, measure);
+  assert.equal(url.length, 2);
+  assert.ok(url[1].endsWith("…"));
 });

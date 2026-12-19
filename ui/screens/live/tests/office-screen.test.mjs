@@ -186,6 +186,7 @@ test("the lazy entry owns the stylesheets and the screen uses the shared editor 
 test("the screen passes the project name, real status summary and theme mode into the scene", () => {
   const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
   assert.match(src, /officeDashboardSummary\(/);
+  assert.match(src, /latest: latestQuestion === null \? null : \{ question: latestQuestion, answer: latestAnswer \}/, "the wall gets the selected agent's real latest exchange");
   assert.match(src, /MutationObserver/);
   assert.match(src, /attributeFilter:\s*\["data-theme"\]/);
   assert.match(src, /officeSceneTheme\(typeof document === "undefined" \? null : document\.documentElement\.dataset\.theme\)/);
@@ -195,7 +196,7 @@ test("the screen passes the project name, real status summary and theme mode int
   assert.match(src, /}, \[active, theme, sceneRetry\]\);/);
   assert.match(src, /<canvas key=\{`\$\{theme\}-\$\{sceneRetry\}`\}/, "a theme switch or a retry gets a fresh canvas instead of a lost context");
   // The project label lives on the wall summary and in the HUD's accessible Agents button, not in a header.
-  assert.match(src, /officeDashboardSummary\(\{ project: projectLabel, agents, selectedId, statuses \}\)/);
+
   assert.doesNotMatch(src, /of-hud-project|of-hud-title/);
   assert.match(src, /const sceneState = useMemo<OfficeSceneState>\(\(\) => \(\{/);
 });
@@ -205,11 +206,11 @@ test("the full-bleed root fills the panel and overlays the scene instead of addi
   assert.match(css, /\.of-screen\.st-root\s*\{[^}]*height: 100%;[^}]*overflow: hidden;/);
   assert.match(css, /\.of-room\s*\{[^}]*position: absolute;[^}]*inset: 0;/);
   assert.match(css, /\.of-stage\s*\{[^}]*position: absolute;[^}]*inset: 0;/);
-  assert.match(css, /\.of-hud\s*\{[^}]*position: absolute;[^}]*right: 12px;[^}]*bottom: 12px;[^}]*z-index: 30;/);
-  assert.doesNotMatch(css, /\.of-hud\s*\{[^}]*top:/, "the floating Agents button is not a top header bar");
+  assert.match(css, /\.of-hud\s*\{[^}]*position: absolute;[^}]*right: 12px;[^}]*top: 12px;[^}]*z-index: 30;/, "the Agents button sits top-right, clear of the bottom command bar");
+  assert.doesNotMatch(css, /\.of-hud\s*\{[^}]*left: 0;[^}]*right: 0;/, "the floating Agents button is not a full-width header bar");
   assert.match(css, /\.of-fallback\s*\{[^}]*position: absolute;[^}]*inset: 0;[^}]*z-index: 20;/);
   assert.match(css, /\.of-overlay-backdrop\s*\{[^}]*position: fixed;[^}]*inset: 0;[^}]*z-index: 900;/);
-  assert.match(css, /\.of-console\s*\{[^}]*position: absolute;[^}]*right: 16px;/);
+  assert.match(css, /\.of-console\s*\{[^}]*position: absolute;[^}]*bottom: 14px;/);
   assert.match(css, /\.of-overlay\s*\{[^}]*max-height: calc\(100vh - 32px\);/);
   assert.doesNotMatch(css, /\.of-hud-title\s*\{|\.of-hud-project\s*\{/, "no separate title/project styles");
   assert.doesNotMatch(css, /\.of-panel\s*\{/, "no persistent inspector styles");
@@ -305,7 +306,7 @@ test("Add and Edit close the lower office overlay before the shared AgentDialog 
 
 test("the scene labels get selected, answering and error styling without losing the overlay styles", () => {
   const css = readFileSync(new URL("../office.css", import.meta.url), "utf8");
-  assert.match(css, /\.of-scene-label \{ border: 1px solid transparent; box-shadow:/);
+  assert.match(css, /\.of-scene-label \{ display: inline-flex;/);
   assert.match(css, /\.of-scene-label\[data-selected="true"\]/);
   assert.match(css, /\.of-scene-label\[data-status="answering"\]/);
   assert.match(css, /\.of-scene-label\[data-status="error"\]/);
@@ -456,15 +457,17 @@ test("the console closes with its Close button and with Escape while focus is in
   assert.match(src, /onKeyDown=\{\(e\) => \{[\s\S]*?if \(e\.key === "Escape"\) \{ e\.preventDefault\(\); e\.stopPropagation\(\); closeConsole\(\); \}/);
 });
 
-test("the console is styled as a premium docked panel with a reduced-motion guard and a narrow bottom sheet", () => {
+test("the selected agent is a slim glass command bar at the bottom centre: not modal, reduced-motion guarded, wraps on narrow widths", () => {
   const css = readFileSync(new URL("../office.css", import.meta.url), "utf8");
-  assert.match(css, /\.of-console \{[^}]*position: absolute;[^}]*pointer-events: auto;/);
-  assert.match(css, /\.of-console \{[^}]*backdrop-filter: blur\(22px\) saturate\(160%\);/);
-  assert.match(css, /\.of-console \{[^}]*border-radius: 18px;/);
-  assert.match(css, /\.of-console \{[^}]*bottom: 56px;/, "the console stops above the HUD Agents button");
-  assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{\s*\.of-console \{ animation: of-console-in/);
-  assert.match(css, /@media \(max-width: 720px\) \{\s*\.of-console \{[^}]*max-height: 70%;/);
-  assert.doesNotMatch(css, /\.of-console[^{]*\{[^}]*position: fixed/, "the console is not a fixed modal");
+  assert.match(css, /\.of-console \{[^}]*position: absolute;[^}]*left: 50%;[^}]*bottom: 14px;/);
+  assert.match(css, /\.of-console \{[^}]*pointer-events: none;/, "the stage stays clickable around the bar");
+  assert.match(css, /\.of-console > \* \{ pointer-events: auto; \}/);
+  assert.match(css, /\.of-bar \{[^}]*backdrop-filter: blur\(22px\) saturate\(160%\);/);
+  assert.match(css, /\.of-bar \{[^}]*border-radius: 18px;/);
+  assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{\s*\.of-console \{ animation: of-bar-in/);
+  assert.match(css, /@media \(max-width: 720px\) \{\s*\.of-console \{ bottom: 10px;/, "narrow widths keep the bar on screen");
+  assert.match(css, /\.of-conversation \{[^}]*max-height: 28vh;[^}]*overflow: auto;/, "the conversation scrolls, capped near 28% of the stage");
+  assert.doesNotMatch(css, /\.of-console[^{]*\{[^}]*position: fixed/, "the bar is not a fixed modal");
 });
 
 test("the console is focusable, takes focus only after a user selection, and removing the open agent hands focus back", () => {
@@ -477,19 +480,52 @@ test("the console is focusable, takes focus only after a user selection, and rem
   assert.match(src, /if \(selectedId === id\) closeConsole\(\);/);
 });
 
-test("the room shift follows the console through the scene API, and a missing console clears it", () => {
+test("the command bar hides name chips under it through the scene's obstruction, with no camera shift", () => {
   const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
   assert.match(src, /const consoleOpen = selectedAgent !== null;/);
-  assert.match(src, /scene\.setConsoleWidth\(sheet \? 0 : rect\.width\);/);
-  assert.match(src, /scene\.setObstruction\(\{ left: rect\.left, top: rect\.top, right: rect\.right, bottom: rect\.bottom \}\);/);
-  assert.match(src, /if \(!el\) \{ scene\.setConsoleWidth\(0\); scene\.setObstruction\(null\); return; \}/);
+  assert.match(src, /sceneRef\.current\?\.setObstruction\(rectOf\);/, "the scene pulls the live rect through a getter");
+  assert.match(src, /const rectOf = \(\): ScreenRect \| null => \{[\s\S]*?getBoundingClientRect\(\)/);
+  assert.match(src, /sceneRef\.current\?\.refresh\(\);/, "a bar resize redraws the scene");
+  assert.match(src, /sceneRef\.current\?\.setObstruction\(null\);/);
   assert.match(src, /\}, \[consoleOpen, sceneStatus\]\);/);
+  assert.doesNotMatch(src, /setConsoleWidth/, "no console camera shift remains");
 });
 
-test("the console and fallback layout: legible facts and a fallback margin while the console is open", () => {
+test("the fallback roster keeps its rows clear of the command bar while an agent is selected", () => {
   const css = readFileSync(new URL("../office.css", import.meta.url), "utf8");
-  assert.match(css, /\.of-console \.of-facts dt \{[^}]*font-size: 11px;/);
-  assert.match(css, /\.of-fallback\[data-console="true"\] \{ padding-right: 440px; \}/);
-  assert.match(css, /\.of-fallback\[data-console="true"\] \{ padding-right: 12px; padding-bottom: 72%; \}/);
+  assert.match(css, /\.of-fallback\[data-console="true"\] \{ padding-bottom: calc\(var\(--of-bar-h, 240px\) \+ 24px\); \}/, "the padding follows the bar's live height");
+  assert.doesNotMatch(css, /\.of-fallback\[data-console="true"\] \{ padding-right/, "no right-hand margin for a card that is gone");
   assert.doesNotMatch(css, /\.of-console[^{]*\{[^}]*opacity: \.[0-5]/, "no reduced-opacity console styles");
+});
+
+test("the name chips are pills with a status dot that pulses only with motion allowed, and the selected chip has an accent glow", () => {
+  const css = readFileSync(new URL("../office.css", import.meta.url), "utf8");
+  assert.match(css, /\.of-scene-label \{ display: inline-flex;[^}]*border-radius: 999px;/);
+  assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{\s*\.of-scene-label\[data-status="answering"\] \.of-chip-dot \{ animation: of-pulse/);
+  assert.match(css, /\.of-scene-label\[data-selected="true"\] \{[^}]*0 0 18px color-mix\(in srgb, var\(--tok-color-accent\)/);
+  assert.doesNotMatch(css, /\.of-chip[^{]*\{[^}]*opacity: \.[0-5]/, "no reduced-opacity chip styles");
+});
+
+test("the bar's Conversation is collapsed by default and opens for an error turn, so a role=alert is never hidden", () => {
+  const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
+  assert.match(src, /<details className="of-conversation" open=\{turnsList\.some\(\(turn\) => turn\.error !== null\)\}>/);
+  assert.doesNotMatch(src, /<details className="of-conversation" open>/, "not open unconditionally");
+});
+
+test("the room lifts while the bar covers the bottom, through the camera's projection, and a portrait window widens the vertical field", () => {
+  const scene = readFileSync(new URL("../office-scene.ts", import.meta.url), "utf8");
+  assert.match(scene, /camera\.setViewOffset\(viewWidth, viewHeight, 0, lift, viewWidth, viewHeight\)/);
+  assert.match(scene, /const next = covered \? Math\.round\(Math\.min\(\(covered\.bottom - covered\.top\) \* 0\.6, viewHeight \* 0\.2\)\) : 0;/);
+  assert.match(scene, /applyLift\(covered\);\s*renderer\.render\(scene, camera\);\s*updateLabels\(covered\);/, "the lift is applied before the render, so the frame and the chips agree");
+  assert.match(scene, /camera\.fov = camera\.aspect < 1 \?/);
+  assert.match(scene, /rectContainsPoint\(covered, p\.viewX, p\.viewY\)/);
+});
+
+test("the chip name ellipsises at 160px, the edge rings use normal blending on the transparent void, and the dark void is navy-black", () => {
+  const css = readFileSync(new URL("../office.css", import.meta.url), "utf8");
+  const scene = readFileSync(new URL("../office-scene.ts", import.meta.url), "utf8");
+  assert.match(css, /\.of-chip-name \{ display: inline-block; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;/);
+  assert.match(scene, /opacity: 0\.9, depthWrite: false, blending: THREE\.NormalBlending/);
+  assert.match(css, /:root:not\(\[data-theme="light"\]\) \.of-stage \{ background: [^}]*var\(--tok-color-body\) 70%[^}]*var\(--tok-color-body\) 72%/);
+  assert.match(scene, /const edgeRing = new THREE\.Mesh\(/);
 });

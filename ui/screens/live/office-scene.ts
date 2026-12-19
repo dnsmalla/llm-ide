@@ -11,8 +11,14 @@ import {
   type OfficeDeskEntry,
   type OfficeThemeMode,
   type ScreenRect,
-  consoleViewShift,
+  type SeatTone,
+  ndcToLayerPixels,
+  seatHeadAnchor,
+  officeChipText,
+  OFFICE_STATUS_WORD,
   rectContainsPoint,
+  seatRingLook,
+  wrapText,
 } from "./office-model.ts";
 
 // @types/three is not a desktop dependency (the bundled Three package ships no declarations) and
@@ -47,6 +53,7 @@ interface MeshStandardMaterialLike extends MaterialLike {
 }
 interface MeshBasicMaterialLike extends MaterialLike {
   color: ColorLike;
+  opacity: number;
   map?: TextureLike;
 }
 interface BufferGeometryLike { dispose(): void }
@@ -73,6 +80,7 @@ interface SceneLike {
 }
 interface PerspectiveCameraLike extends Object3DLike {
   aspect: number;
+  fov: number;
   updateProjectionMatrix(): void;
   lookAt(x: number, y: number, z: number): void;
   setViewOffset(fullWidth: number, fullHeight: number, x: number, y: number, width: number, height: number): void;
@@ -120,6 +128,7 @@ interface ThreeApi {
   PlaneGeometry: new (width: number, height: number) => BufferGeometryLike;
   BoxGeometry: new (width: number, height: number, depth: number) => BufferGeometryLike;
   CylinderGeometry: new (radiusTop: number, radiusBottom: number, height: number, radialSegments: number) => BufferGeometryLike;
+  CircleGeometry: new (radius: number, segments: number) => BufferGeometryLike;
   SphereGeometry: new (radius: number, widthSegments: number, heightSegments: number) => BufferGeometryLike;
   RingGeometry: new (innerRadius: number, outerRadius: number, thetaSegments: number) => BufferGeometryLike;
   CanvasTexture: new (canvas: HTMLCanvasElement) => TextureLike;
@@ -136,8 +145,11 @@ interface ThreeApi {
     transparent?: boolean;
     opacity?: number;
     depthWrite?: boolean;
+    blending?: number;
   }) => MeshBasicMaterialLike;
   Color: new (value?: number | string) => ColorLike;
+  AdditiveBlending: number;
+  NormalBlending: number;
   Vector2: new () => Vector2Like;
   Vector3: new () => Vector3Like;
   Raycaster: new () => RaycasterLike;
@@ -163,10 +175,10 @@ export interface OfficeSceneCallbacks {
 export interface OfficeScene {
   update(state: OfficeSceneState): void;
   resize(): void;
-  /** The docked console's width in px (0 clears it). The room shifts left by that much; picking follows the same projection. */
-  setConsoleWidth(widthPx: number): void;
   /** The viewport rect the console covers; name labels under it are hidden. null clears it. */
-  setObstruction(rect: ScreenRect | null): void;
+  setObstruction(getRect: (() => ScreenRect | null) | null): void;
+  /** Redraws now, for a change the scene cannot see (a resized bar). */
+  refresh(): void;
   dispose(): void;
 }
 
@@ -216,35 +228,26 @@ try {
   orbitControlsClass = null;
 }
 
-const ROOM_WIDTH = 13.6;
-const ROOM_DEPTH = 9.4;
 const ROOM_CENTER_Z = 0.6;
-const BACK_Z = ROOM_CENTER_Z - ROOM_DEPTH / 2;
-const WALL_HEIGHT = 3.8;
 const TABLE_SURFACE_Y = 0.82;
 const SEAT_LOCAL_Z = -0.08;
 const KEYBOARD_LOCAL_Z = 0.68;
 const MONITOR_LOCAL_Z = 0.84;
 const LABEL_Y = 1.72;
-// The wall has three boards: project/counts at the left, the full roster in a wider centre board, and
-// the selected agent at the right. The centre board is wider so up to eight agents stay legible; the
-// side boards keep the width and type size from the previous review.
-const DASHBOARD_SIDE_WIDTH = 4.15;
-const DASHBOARD_CENTER_WIDTH = 5;
-const DASHBOARD_HEIGHT = 2.4;
-const DASHBOARD_Y = 2.55;
-const DASHBOARD_GAP = 0.15;
-const DASHBOARD_SIDE_X = DASHBOARD_CENTER_WIDTH / 2 + DASHBOARD_GAP + DASHBOARD_SIDE_WIDTH / 2;
-const DASHBOARD_CANVAS_SIDE = { width: 768, height: 444 };
-const DASHBOARD_CANVAS_CENTER = { width: 925, height: 444 };
+const PLATFORM_RADIUS = 6.8;
+// The wall screens float on a gentle arc behind the platform, turned toward the room's centre.
+const ARC_RADIUS = 9.2;
+const ARC_CENTER_Z = -1.4;
+const DASHBOARD_Y = 2.7;
+// Three screens: project, roster and the selected agent (index 2, the largest, centre-right). Each canvas keeps its
+// screen's aspect ratio, so the texture is not stretched.
 const DASHBOARD_LAYOUT = [
-  { x: -DASHBOARD_SIDE_X, width: DASHBOARD_SIDE_WIDTH, canvas: DASHBOARD_CANVAS_SIDE },
-  { x: 0, width: DASHBOARD_CENTER_WIDTH, canvas: DASHBOARD_CANVAS_CENTER },
-  { x: DASHBOARD_SIDE_X, width: DASHBOARD_SIDE_WIDTH, canvas: DASHBOARD_CANVAS_SIDE },
+  { angle: -0.6, width: 3.3, height: 2.3, canvas: { width: 660, height: 460 } },
+  { angle: -0.16, width: 4.1, height: 2.5, canvas: { width: 820, height: 500 } },
+  { angle: 0.36, width: 4.9, height: 3.2, canvas: { width: 980, height: 640 } },
 ] as const;
-// Closer and a little tighter than the first pass: the wall dashboards need to stay legible even
-// at the smallest stage height the panel allows, while the front workstations remain in frame.
-const CAMERA = { fov: 37, x: 0, y: 7.8, z: 10.8, targetX: 0, targetY: 0.6, targetZ: -0.6 };
+// Framed so the platform and the arc of screens sit centred and fill the stage.
+const CAMERA = { fov: 40, x: 0, y: 9.2, z: 15.5, targetX: 0, targetY: 1.1, targetZ: -1.2 };
 const MAX_PIXEL_RATIO = 1.5;
 
 interface Palette {
@@ -270,6 +273,15 @@ interface Palette {
   selfHeal: ColorLike;
   folder: ColorLike;
   floorGlow: ColorLike;
+  trim: ColorLike;
+  inlay: ColorLike;
+  seatEmpty: ColorLike;
+  seatAvailable: ColorLike;
+  seatSelected: ColorLike;
+  seatAnswering: ColorLike;
+  seatError: ColorLike;
+  bezel: ColorLike;
+  shadow: ColorLike;
 }
 
 interface SceneThemeSpec {
@@ -280,6 +292,15 @@ interface SceneThemeSpec {
   sunIntensity: number;
   fillColor: number;
   fillIntensity: number;
+  /** A cool rim light from behind the room. */
+  rimColor: number;
+  rimIntensity: number;
+  /** Scales every seat ring and halo: full strength in the dark neon room, softer on the daylight room. */
+  glowScale: number;
+  /** Additive neon trim and rings (dark) or plain alpha lines (daylight). */
+  neon: boolean;
+  /** The soft shadow under the platform: none in the dark void, a gentle one on the daylight studio. */
+  shadowOpacity: number;
   colors: {
     floor: number;
     wall: number;
@@ -302,6 +323,15 @@ interface SceneThemeSpec {
     selfHeal: number;
     folder: number;
     floorGlow: number;
+    trim: number;
+    inlay: number;
+    seatEmpty: number;
+    seatAvailable: number;
+    seatSelected: number;
+    seatAnswering: number;
+    seatError: number;
+    bezel: number;
+    shadow: number;
   };
 }
 
@@ -316,11 +346,16 @@ const SCENE_PALETTES: Record<OfficeThemeMode, SceneThemeSpec> = {
     sunIntensity: 2.35,
     fillColor: 0x3f9dff,
     fillIntensity: 0.75,
+    rimColor: 0x2fd6ff,
+    rimIntensity: 0.9,
+    glowScale: 1,
+    neon: true,
+    shadowOpacity: 0,
     colors: {
-      floor: 0x0a1a33,
-      wall: 0x0c2344,
-      sideWall: 0x091b35,
-      table: 0xd59a5f,
+      floor: 0x06142a,
+      wall: 0x081b38,
+      sideWall: 0x061630,
+      table: 0xc9782c,
       tableBase: 0x1a2a42,
       chair: 0x1e3050,
       monitorBody: 0x17263f,
@@ -338,6 +373,15 @@ const SCENE_PALETTES: Record<OfficeThemeMode, SceneThemeSpec> = {
       selfHeal: 0xff8095,
       folder: 0xffd56b,
       floorGlow: 0x37d2ff,
+      trim: 0x4fe3ff,
+      inlay: 0xffc66b,
+      seatEmpty: 0x35557a,
+      seatAvailable: 0x4fd8ff,
+      seatSelected: 0xa6f3ff,
+      seatAnswering: 0xffb547,
+      seatError: 0xff5a72,
+      bezel: 0x050d1f,
+      shadow: 0x000000,
     },
   },
   light: {
@@ -348,6 +392,11 @@ const SCENE_PALETTES: Record<OfficeThemeMode, SceneThemeSpec> = {
     sunIntensity: 2.4,
     fillColor: 0xdfeaf5,
     fillIntensity: 0.45,
+    rimColor: 0xffffff,
+    rimIntensity: 0.35,
+    glowScale: 0.55,
+    neon: false,
+    shadowOpacity: 0.2,
     colors: {
       floor: 0xe3ebf2,
       wall: 0xf3f7fb,
@@ -370,6 +419,15 @@ const SCENE_PALETTES: Record<OfficeThemeMode, SceneThemeSpec> = {
       selfHeal: 0xc0392b,
       folder: 0xb8860b,
       floorGlow: 0x5bb8da,
+      trim: 0x9cc7dc,
+      inlay: 0xe2a050,
+      seatEmpty: 0xb4c3d0,
+      seatAvailable: 0x6fb3cc,
+      seatSelected: 0x2a86a8,
+      seatAnswering: 0xd8922a,
+      seatError: 0xd0584c,
+      bezel: 0xc9d6e2,
+      shadow: 0x5f7388,
     },
   },
 };
@@ -417,7 +475,7 @@ const DASHBOARD_THEMES: Record<OfficeThemeMode, DashboardColors> = {
   },
 };
 
-const STATUS_TEXT: Record<OfficeAgentStatus, string> = { available: "Available", answering: "Answering", error: "Error" };
+const STATUS_TEXT = OFFICE_STATUS_WORD;
 
 const DASHBOARD_FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 
@@ -448,7 +506,26 @@ function readPalette(THREE: ThreeApi, mode: OfficeThemeMode): Palette {
     selfHeal: c(colors.selfHeal),
     folder: c(colors.folder),
     floorGlow: c(colors.floorGlow),
+    trim: c(colors.trim),
+    inlay: c(colors.inlay),
+    seatEmpty: c(colors.seatEmpty),
+    seatAvailable: c(colors.seatAvailable),
+    seatSelected: c(colors.seatSelected),
+    seatAnswering: c(colors.seatAnswering),
+    seatError: c(colors.seatError),
+    bezel: c(colors.bezel),
+    shadow: c(colors.shadow),
   };
+}
+
+function seatToneColor(palette: Palette, tone: SeatTone): ColorLike {
+  switch (tone) {
+    case "empty": return palette.seatEmpty;
+    case "available": return palette.seatAvailable;
+    case "selected": return palette.seatSelected;
+    case "answering": return palette.seatAnswering;
+    case "error": return palette.seatError;
+  }
 }
 
 function readSourceColor(palette: Palette, source: string): ColorLike {
@@ -599,36 +676,94 @@ function paintRosterPanel(panel: DashboardPanel, summary: OfficeDashboardSummary
   });
 }
 
+/** A pill with rounded ends, filled with a status colour. */
+function dashboardPill(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, fill: string): void {
+  const r = height / 2;
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + width - r, y);
+  ctx.arc(x + width - r, y + r, r, -Math.PI / 2, Math.PI / 2);
+  ctx.lineTo(x + r, y + height);
+  ctx.arc(x + r, y + r, r, Math.PI / 2, -Math.PI / 2);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+}
+
+/** The canvas's measure for the shared wrap: a word wider than the line breaks by code point, and the last line ends in an ellipsis. */
+function wrapDashboardText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number): string[] {
+  return wrapText(text, maxWidth, maxLines, (value) => ctx.measureText(value).width);
+}
+
+// The selected screen: the agent's name, status, facts and its latest real exchange. Nothing is invented: with no
+// selection it shows a plain prompt.
 function paintSelectedPanel(panel: DashboardPanel, summary: OfficeDashboardSummary, colors: DashboardColors): void {
   const ctx = paintDashboardBase(panel, colors);
   if (!ctx) return;
-  const { width } = panel.canvas;
-  ctx.fillText("SELECTED AGENT", 48, 72);
+  const { width, height } = panel.canvas;
+  const pad = 56;
+  const inner = width - pad * 2;
+  setDashboardFont(ctx, 700, 26);
+  ctx.fillStyle = colors.accent;
+  ctx.fillText("SELECTED AGENT", pad, 78);
   const selected = summary.selected;
   if (!selected) {
-    setDashboardFont(ctx, 700, 80);
+    setDashboardFont(ctx, 700, 64);
     ctx.fillStyle = colors.text;
-    ctx.fillText(fitDashboardText(ctx, "No agent selected", width - 96), 48, 198);
-    setDashboardFont(ctx, 500, 50);
+    ctx.fillText("Select a workstation", pad, 220);
+    setDashboardFont(ctx, 500, 32);
     ctx.fillStyle = colors.muted;
-    ctx.fillText("Select a workstation to focus.", 48, 286);
+    ctx.fillText("Its name, status and latest exchange appear here.", pad, 282);
     return;
   }
-  setDashboardFont(ctx, 700, 86);
+  setDashboardFont(ctx, 700, 74);
   ctx.fillStyle = colors.text;
-  ctx.fillText(fitDashboardText(ctx, selected.name, width - 96), 48, 168);
-  setDashboardFont(ctx, 600, 42);
+  ctx.fillText(fitDashboardText(ctx, selected.name, inner), pad, 176);
+  setDashboardFont(ctx, 700, 28);
+  const pillLabel = STATUS_TEXT[selected.status];
+  const pillWidth = ctx.measureText(pillLabel).width + 48;
+  dashboardPill(ctx, pad, 204, pillWidth, 52, dashboardStatusColor(colors, selected.status));
+  ctx.fillStyle = colors.background;
+  ctx.fillText(pillLabel, pad + 24, 238);
+  // The facts in three columns.
+  const columns = [["Source", selected.source], ["Skill", selected.skill], ["Template", selected.template]] as const;
+  const step = inner / 3;
+  columns.forEach(([label, value], index) => {
+    const x = pad + step * index;
+    setDashboardFont(ctx, 600, 22);
+    ctx.fillStyle = colors.muted;
+    ctx.fillText(label.toUpperCase(), x, 330);
+    setDashboardFont(ctx, 600, 30);
+    ctx.fillStyle = colors.text;
+    ctx.fillText(fitDashboardText(ctx, value, step - 24), x, 372);
+  });
+  // The latest real exchange.
+  setDashboardFont(ctx, 600, 22);
   ctx.fillStyle = colors.muted;
-  ctx.fillText(fitDashboardText(ctx, `Focus: ${selected.focus}`, width - 96), 48, 240);
-  ctx.fillText(fitDashboardText(ctx, `Skill: ${selected.skill}`, width - 96), 48, 292);
-  const color = dashboardStatusColor(colors, selected.status);
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.arc(68, 372, 18, 0, Math.PI * 2);
-  ctx.fill();
-  setDashboardFont(ctx, 700, 62);
-  ctx.textAlign = "left";
-  ctx.fillText(`Status: ${STATUS_TEXT[selected.status]}`, 102, 392);
+  ctx.fillText("LAST QUESTION", pad, 430);
+  setDashboardFont(ctx, 500, 28);
+  if (selected.question) {
+    ctx.fillStyle = colors.text;
+    wrapDashboardText(ctx, selected.question, inner, 2).forEach((line, index) => ctx.fillText(line, pad, 468 + index * 36));
+  } else {
+    ctx.fillStyle = colors.muted;
+    ctx.fillText("No questions yet.", pad, 468);
+  }
+  setDashboardFont(ctx, 600, 22);
+  ctx.fillStyle = colors.muted;
+  ctx.fillText("LAST ANSWER", pad, 548);
+  setDashboardFont(ctx, 500, 28);
+  if (selected.answer) {
+    ctx.fillStyle = colors.text;
+    wrapDashboardText(ctx, selected.answer, inner, 2).forEach((line, index) => ctx.fillText(line, pad, 586 + index * 36));
+  } else {
+    ctx.fillStyle = colors.muted;
+    ctx.fillText(selected.question ? "Waiting for an answer." : "Nothing asked yet.", pad, 586);
+  }
+  // The neon edge of the selected screen.
+  ctx.strokeStyle = colors.accent;
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, width - 10, height - 10);
 }
 
 interface DashboardPanel {
@@ -640,14 +775,26 @@ interface DashboardPanel {
 interface DashboardWall {
   group: GroupLike;
   panels: DashboardPanel[];
+  /** The selected screen's neon edge: the accent while an agent is selected, the trim colour otherwise. */
+  setSelected(on: boolean): void;
 }
 
-function createDashboardWall(THREE: ThreeApi): DashboardWall {
+function createDashboardWall(THREE: ThreeApi, palette: Palette): DashboardWall {
   const group = new THREE.Group();
   group.name = "office-dashboard-wall";
   const panels: DashboardPanel[] = [];
-  for (let index = 0; index < DASHBOARD_LAYOUT.length; index += 1) {
-    const spec = DASHBOARD_LAYOUT[index]!;
+  const edges: MeshBasicMaterialLike[] = [];
+  const bezelMaterial = new THREE.MeshBasicMaterial({ color: palette.bezel });
+  DASHBOARD_LAYOUT.forEach((spec, index) => {
+    const screen = new THREE.Group();
+    screen.name = `office-dashboard-screen-${index}`;
+    // Each screen turns to face the room's centre and tilts a little toward the camera.
+    screen.position.set(ARC_RADIUS * Math.sin(spec.angle), DASHBOARD_Y, ARC_CENTER_Z - ARC_RADIUS * Math.cos(spec.angle));
+    screen.rotation.x = 0.05;
+    screen.rotation.y = -spec.angle;
+    const bezel = new THREE.Mesh(new THREE.PlaneGeometry(spec.width + 0.22, spec.height + 0.22), bezelMaterial);
+    bezel.position.z = -0.02;
+    screen.add(bezel);
     const canvas = document.createElement("canvas");
     canvas.width = spec.canvas.width;
     canvas.height = spec.canvas.height;
@@ -655,15 +802,31 @@ function createDashboardWall(THREE: ThreeApi): DashboardWall {
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = "srgb";
     texture.needsUpdate = true;
-    const geometry = new THREE.PlaneGeometry(spec.width, DASHBOARD_HEIGHT);
-    const material = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffffff), map: texture });
-    const panel = new THREE.Mesh(geometry, material);
+    const panel = new THREE.Mesh(
+      new THREE.PlaneGeometry(spec.width, spec.height),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffffff), map: texture }),
+    );
     panel.name = `office-dashboard-panel-${index}`;
-    panel.position.set(spec.x, DASHBOARD_Y, BACK_Z + 0.04);
-    group.add(panel);
+    screen.add(panel);
+    const edgeMaterial = new THREE.MeshBasicMaterial({ color: palette.trim, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.NormalBlending });
+    edges.push(edgeMaterial);
+    const edgeGeometry = new THREE.PlaneGeometry(spec.width + 0.22, 0.05);
+    for (const y of [spec.height / 2 + 0.11, -(spec.height / 2 + 0.11)]) {
+      const strip = new THREE.Mesh(edgeGeometry, edgeMaterial);
+      strip.position.set(0, y, 0.01);
+      screen.add(strip);
+    }
+    group.add(screen);
     panels.push({ canvas, ctx, texture });
-  }
-  return { group, panels };
+  });
+  return {
+    group,
+    panels,
+    setSelected(on: boolean) {
+      const selectedEdge = edges[2];
+      if (selectedEdge) selectedEdge.color.copy(on ? palette.seatSelected : palette.trim);
+    },
+  };
 }
 
 function paintDashboardPanels(panels: DashboardPanel[], summary: OfficeDashboardSummary, mode: OfficeThemeMode): void {
@@ -686,6 +849,12 @@ interface WorkSlot {
   selectionPlane: MeshLike;
   addMarker: GroupLike;
   label: HTMLDivElement;
+  chipName: HTMLSpanElement;
+  chipState: HTMLSpanElement;
+  seatRing: MeshLike;
+  seatRingMaterial: MeshBasicMaterialLike;
+  seatHalo: MeshLike;
+  seatHaloMaterial: MeshBasicMaterialLike;
   agent: OfficeDeskEntry["agent"];
   answering: boolean;
 }
@@ -713,7 +882,8 @@ export function createOfficeScene(
   } catch {
     return null;
   }
-  renderer.setClearColor(themeSpec.clear, 1);
+  // A transparent clear: the stage's CSS void shows where the platform does not reach.
+  renderer.setClearColor(themeSpec.clear, 0);
 
   const palette = readPalette(THREE, theme);
   const scene = new THREE.Scene();
@@ -743,31 +913,54 @@ export function createOfficeScene(
   const fill = new THREE.DirectionalLight(themeSpec.fillColor, themeSpec.fillIntensity);
   fill.position.set(-6, 6, 3);
   scene.add(fill);
+  const rim = new THREE.DirectionalLight(themeSpec.rimColor, themeSpec.rimIntensity);
+  rim.position.set(0, 6, -9);
+  scene.add(rim);
 
-  // ---- Room shell: floor, back wall, side walls ---------------------------------------------
+  // ---- The stage: a round floating platform in an open void, with no walls or boxed room ----
   const room = new THREE.Group();
   room.name = "office-room";
+  const neonBlend = themeSpec.neon ? THREE.AdditiveBlending : THREE.NormalBlending;
+  // A soft shadow under the platform (the daylight studio only).
+  const shadow = new THREE.Mesh(
+    new THREE.CircleGeometry(PLATFORM_RADIUS + 0.9, 96),
+    new THREE.MeshBasicMaterial({ color: palette.shadow, transparent: true, opacity: themeSpec.shadowOpacity, depthWrite: false }),
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.set(0, -0.32, ROOM_CENTER_Z);
+  room.add(shadow);
+  // The platform: a thick rim and a floor disc on top.
+  const platformRim = new THREE.Mesh(
+    new THREE.CylinderGeometry(PLATFORM_RADIUS, PLATFORM_RADIUS + 0.22, 0.28, 96),
+    new THREE.MeshStandardMaterial({ color: palette.floor, roughness: 0.85, metalness: 0.1 }),
+  );
+  platformRim.position.set(0, -0.14, ROOM_CENTER_Z);
+  room.add(platformRim);
   const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(ROOM_WIDTH, ROOM_DEPTH),
+    new THREE.CircleGeometry(PLATFORM_RADIUS - 0.12, 96),
     new THREE.MeshStandardMaterial({ color: palette.floor, roughness: 0.9, metalness: 0.08 }),
   );
   floor.rotation.x = -Math.PI / 2;
-  floor.position.set(0, 0, ROOM_CENTER_Z);
+  floor.position.set(0, 0.002, ROOM_CENTER_Z);
   room.add(floor);
-  const wall = new THREE.Mesh(
-    new THREE.PlaneGeometry(ROOM_WIDTH, WALL_HEIGHT),
-    new THREE.MeshStandardMaterial({ color: palette.wall, roughness: 0.96 }),
-  );
-  wall.position.set(0, WALL_HEIGHT / 2, BACK_Z);
-  room.add(wall);
-  const sideWallGeometry = new THREE.PlaneGeometry(ROOM_DEPTH, WALL_HEIGHT);
-  const sideWallMaterial = new THREE.MeshStandardMaterial({ color: palette.sideWall, roughness: 0.96 });
-  for (const side of [-1, 1]) {
-    const sideWall = new THREE.Mesh(sideWallGeometry, sideWallMaterial);
-    sideWall.position.set(side * (ROOM_WIDTH / 2), WALL_HEIGHT / 2, ROOM_CENTER_Z);
-    sideWall.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2;
-    room.add(sideWall);
+  // A subtle radial gradient on the floor: two faint concentric discs.
+  for (const [radius, opacity] of [[PLATFORM_RADIUS * 0.72, 0.07], [PLATFORM_RADIUS * 0.4, 0.07]] as const) {
+    const disc = new THREE.Mesh(
+      new THREE.CircleGeometry(radius, 96),
+      new THREE.MeshBasicMaterial({ color: palette.floorGlow, transparent: true, opacity: opacity * themeSpec.glowScale, depthWrite: false, blending: neonBlend }),
+    );
+    disc.rotation.x = -Math.PI / 2;
+    disc.position.set(0, 0.004, ROOM_CENTER_Z);
+    room.add(disc);
   }
+  // The soft glowing edge ring of the platform.
+  const edgeRing = new THREE.Mesh(
+    new THREE.RingGeometry(PLATFORM_RADIUS - 0.04, PLATFORM_RADIUS + 0.1, 128),
+    new THREE.MeshBasicMaterial({ color: palette.trim, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.NormalBlending }),
+  );
+  edgeRing.rotation.x = -Math.PI / 2;
+  edgeRing.position.set(0, 0.006, ROOM_CENTER_Z);
+  room.add(edgeRing);
   scene.add(room);
 
   // ---- One oval command table and the glowing floor ring ------------------------------------
@@ -788,6 +981,15 @@ export function createOfficeScene(
   tableBase.scale.set(OFFICE_TABLE.radiusX * 0.32, 1, OFFICE_TABLE.radiusZ * 0.32);
   tableBase.position.y = 0.35;
   table.add(tableBase);
+  // A faint glowing inlay ring in the table top.
+  const inlay = new THREE.Mesh(
+    new THREE.RingGeometry(0.8, 0.84, 96),
+    new THREE.MeshBasicMaterial({ color: palette.inlay, transparent: true, opacity: 0.55 * themeSpec.glowScale, depthWrite: false, blending: themeSpec.neon ? THREE.AdditiveBlending : THREE.NormalBlending }),
+  );
+  inlay.rotation.x = -Math.PI / 2;
+  inlay.scale.set(OFFICE_TABLE.radiusX, OFFICE_TABLE.radiusZ, 1);
+  inlay.position.y = TABLE_SURFACE_Y + 0.004;
+  table.add(inlay);
   scene.add(table);
 
   const floorRing = new THREE.Group();
@@ -811,14 +1013,15 @@ export function createOfficeScene(
   floorRing.add(ringHalo);
   scene.add(floorRing);
 
-  // ---- Three large dashboard panels on the back wall ----------------------------------------
-  const dashboard = createDashboardWall(THREE);
+  // ---- Three wall screens floating on a gentle back arc -------------------------------------
+  const dashboard = createDashboardWall(THREE, palette);
   scene.add(dashboard.group);
-  // The room shell, table and wall panels are opaque. They join the raycast only as occluders, so
-  // a click that lands on them is no-seat rather than passing through to a workstation behind them.
+  // The room, table and wall screens join the raycast only as occluders, so a click on them is no-seat rather than
+  // passing through to a workstation behind them.
   const occluders: Object3DLike[] = [room, table, dashboard.group];
   let dashboardKey = "";
   function refreshDashboard(summary: OfficeDashboardSummary): void {
+    dashboard.setSelected(summary.selected !== null);
     const key = JSON.stringify(summary);
     if (key === dashboardKey) return;
     dashboardKey = key;
@@ -827,6 +1030,8 @@ export function createOfficeScene(
 
   // ---- Shared workstation/avatar geometry and materials -------------------------------------
   const geometry = {
+    seatRing: new THREE.RingGeometry(0.28, 0.34, 48),
+    seatHalo: new THREE.RingGeometry(0.34, 0.5, 48),
     chairSeat: new THREE.BoxGeometry(0.44, 0.07, 0.44),
     chairBack: new THREE.BoxGeometry(0.44, 0.58, 0.07),
     chairPost: new THREE.CylinderGeometry(0.045, 0.045, 0.42, 6),
@@ -859,21 +1064,8 @@ export function createOfficeScene(
   labelLayer.setAttribute("aria-hidden", "true");
   labelLayer.style.cssText = "position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:1;";
   host.appendChild(labelLayer);
-  const labelStyle = [
-    "position:fixed",
-    "left:0",
-    "top:0",
-    "display:none",
-    "padding:1px 6px",
-    "border-radius:5px",
-    "background:rgba(0,0,0,.55)",
-    "background:color-mix(in srgb,var(--tok-color-surface,#1b1f27) 86%,transparent)",
-    "color:var(--tok-color-text,#eef0f4)",
-    "font:600 11px/1.5 system-ui,-apple-system,sans-serif",
-    "white-space:nowrap",
-    "transform:translate(-50%,-100%)",
-    "will-change:transform",
-  ].join(";");
+  // Positioning only: the chip's look (pill, dot, glow) is office.css's .of-scene-label, so each theme restyles it.
+  const labelStyle = ["position:absolute", "left:0", "top:0", "display:none", "white-space:nowrap", "transform:translate(-50%,-100%)", "will-change:transform"].join(";");
 
   // ---- Eight workstations around the oval table ---------------------------------------------
   const slots: WorkSlot[] = [];
@@ -961,10 +1153,42 @@ export function createOfficeScene(
     avatar.add(orb);
     group.add(avatar);
 
+    // The floor ring under the seat, and a halo around it: tinted by the real status in refreshSlot.
+    const seatRingMaterial = new THREE.MeshBasicMaterial({
+      color: palette.seatEmpty,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+      blending: themeSpec.neon ? THREE.AdditiveBlending : THREE.NormalBlending,
+    });
+    const seatRing = new THREE.Mesh(geometry.seatRing, seatRingMaterial);
+    seatRing.rotation.x = -Math.PI / 2;
+    seatRing.position.set(0, 0.02, SEAT_LOCAL_Z);
+    group.add(seatRing);
+    const seatHaloMaterial = new THREE.MeshBasicMaterial({
+      color: palette.seatEmpty,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: themeSpec.neon ? THREE.AdditiveBlending : THREE.NormalBlending,
+    });
+    const seatHalo = new THREE.Mesh(geometry.seatHalo, seatHaloMaterial);
+    seatHalo.rotation.x = -Math.PI / 2;
+    seatHalo.position.set(0, 0.018, SEAT_LOCAL_Z);
+    group.add(seatHalo);
+
+    // The name chip is a DOM pill: a status dot, the name and the state word. Text is set with textContent only.
     const label = document.createElement("div");
     label.className = "of-scene-label";
     label.setAttribute("aria-hidden", "true");
     label.style.cssText = labelStyle;
+    const chipDot = document.createElement("span");
+    chipDot.className = "of-chip-dot";
+    const chipName = document.createElement("span");
+    chipName.className = "of-chip-name";
+    const chipState = document.createElement("span");
+    chipState.className = "of-chip-state";
+    label.append(chipDot, chipName, chipState);
     labelLayer.appendChild(label);
 
     scene.add(group);
@@ -980,6 +1204,12 @@ export function createOfficeScene(
       selectionPlane,
       addMarker,
       label,
+      chipName,
+      chipState,
+      seatRing,
+      seatRingMaterial,
+      seatHalo,
+      seatHaloMaterial,
       agent: null,
       answering: false,
     });
@@ -1054,12 +1284,22 @@ export function createOfficeScene(
     slot.avatarMaterial.color.copy(agentColor);
     slot.avatarMaterial.emissive.copy(selected ? palette.selected : errored ? palette.error : palette.black);
     slot.avatarMaterial.emissiveIntensity = selected ? 0.35 : errored ? 0.25 : 0;
+    const look = seatRingLook(status, selected);
+    const ringColor = seatToneColor(palette, look.tone);
+    slot.seatRingMaterial.color.copy(ringColor);
+    slot.seatRingMaterial.opacity = look.ring * themeSpec.glowScale;
+    slot.seatHaloMaterial.color.copy(ringColor);
+    slot.seatHaloMaterial.opacity = look.halo * themeSpec.glowScale;
+    slot.seatHalo.visible = look.halo > 0;
     if (agent) {
-      slot.label.textContent = agent.name;
+      const chip = officeChipText(agent.name, status ?? "available");
+      slot.chipName.textContent = chip.name;
+      slot.chipState.textContent = chip.state;
       slot.label.dataset.selected = selected ? "true" : "false";
       slot.label.dataset.status = status ?? "available";
     } else {
-      slot.label.textContent = "";
+      slot.chipName.textContent = "";
+      slot.chipState.textContent = "";
       slot.label.dataset.selected = "false";
       slot.label.dataset.status = "empty";
       slot.label.style.display = "none";
@@ -1112,7 +1352,7 @@ export function createOfficeScene(
   }
 
   // ---- Rendering: pause when hidden, resize with the canvas, dispose every resource -------
-  function updateLabels(): void {
+  function updateLabels(covered: ScreenRect | null): void {
     if (!visible || contextLost || document.hidden) {
       labelLayer.style.display = "none";
       return;
@@ -1123,21 +1363,22 @@ export function createOfficeScene(
       return;
     }
     labelLayer.style.display = "";
-    // Labels are positioned in the layer's own coordinates (the layer sits in the stage, not the page).
-    const origin = labelLayer.getBoundingClientRect();
+    // The chip sits above the seated agent's head: the anchor uses the same desk transform as the 3D seat, and the
+    // projected NDC point becomes layer pixels through the canvas's own rect (the viewport the renderer draws into).
+    const layerRect = labelLayer.getBoundingClientRect();
     for (const slot of slots) {
       if (!slot.agent) continue;
-      labelProjection.set(slot.group.position.x, LABEL_Y, slot.group.position.z).project(camera);
-      const x = rect.left + (labelProjection.x * 0.5 + 0.5) * rect.width;
-      const y = rect.top + (-labelProjection.y * 0.5 + 0.5) * rect.height;
+      const anchor = seatHeadAnchor({ x: slot.group.position.x, z: slot.group.position.z, rotation: slot.group.rotation.y }, SEAT_LOCAL_Z, LABEL_Y);
+      labelProjection.set(anchor.x, anchor.y, anchor.z).project(camera);
+      const p = ndcToLayerPixels(labelProjection.x, labelProjection.y, rect, layerRect);
       const inFront = labelProjection.z > -1 && labelProjection.z < 1;
-      const onCanvas = x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
-      if (!inFront || !onCanvas || rectContainsPoint(obstruction, x, y)) {
+      const onCanvas = p.viewX >= rect.left && p.viewX <= rect.right && p.viewY >= rect.top && p.viewY <= rect.bottom;
+      if (!inFront || !onCanvas || rectContainsPoint(covered, p.viewX, p.viewY)) {
         slot.label.style.display = "none";
         continue;
       }
       slot.label.style.display = "";
-      slot.label.style.transform = `translate(-50%,-100%) translate(${x - origin.left}px,${y - origin.top}px)`;
+      slot.label.style.transform = `translate(-50%,-100%) translate(${p.x}px,${p.y}px)`;
     }
   }
 
@@ -1147,14 +1388,18 @@ export function createOfficeScene(
       if (!slot.answering) continue;
       slot.orb.scale.setScalar(pulse);
       slot.screenMaterial.emissiveIntensity = 1.15 + (pulse - 1) * 1.2;
+      slot.seatRingMaterial.opacity = Math.min(1, 0.95 * pulse) * themeSpec.glowScale;
+      slot.seatHaloMaterial.opacity = Math.min(1, 0.5 * pulse) * themeSpec.glowScale;
     }
   }
 
   function draw(): void {
     if (disposed || contextLost || !visible || document.hidden) return;
     if (!reduceMotion) animateAnswering(performance.now());
+    const covered = obstruction?.() ?? null;
+    applyLift(covered);
     renderer.render(scene, camera);
-    updateLabels();
+    updateLabels(covered);
   }
 
   function tick(): void {
@@ -1184,39 +1429,42 @@ export function createOfficeScene(
     labelLayer.style.display = "none";
   }
 
-  // The room's shift for the docked console. Picking and label projection both read the camera's projection,
-  // so the shifted view is what the user sees and clicks.
-  let viewShift = 0;
+  // The bar that covers the bottom of the stage, read through a getter so it is current at every draw.
+  let obstruction: (() => ScreenRect | null) | null = null;
+  // While the bar covers the bottom, the room lifts so the front seats stay clickable. The lift is part of the camera's
+  // projection, so picking and the name chips read the same image the renderer draws.
+  let lift = 0;
   let viewWidth = 1;
   let viewHeight = 1;
-  let obstruction: ScreenRect | null = null;
-  function applyViewOffset(): void {
-    if (viewShift > 0) camera.setViewOffset(viewWidth, viewHeight, viewShift, 0, viewWidth, viewHeight);
+  function applyLift(covered: ScreenRect | null): void {
+    const next = covered ? Math.round(Math.min((covered.bottom - covered.top) * 0.6, viewHeight * 0.2)) : 0;
+    if (next === lift) return;
+    lift = next;
+    if (lift > 0) camera.setViewOffset(viewWidth, viewHeight, 0, lift, viewWidth, viewHeight);
     else camera.clearViewOffset();
   }
-  function setConsoleWidth(widthPx: number): void {
+  function setObstruction(getRect: (() => ScreenRect | null) | null): void {
     if (disposed) return;
-    viewShift = consoleViewShift(viewWidth, widthPx, false);
-    applyViewOffset();
-    if (reduceMotion) draw();
+    obstruction = getRect;
+    draw();
   }
-  function setObstruction(rect: ScreenRect | null): void {
-    if (disposed) return;
-    obstruction = rect;
-    updateLabels();
+  function refresh(): void {
+    draw();
   }
 
   function resize(): void {
     if (disposed) return;
     const width = Math.max(1, canvas.clientWidth || canvas.width || 1);
     const height = Math.max(1, canvas.clientHeight || canvas.height || 1);
-    viewWidth = width;
-    viewHeight = height;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO));
     renderer.setSize(width, height, false);
+    viewWidth = width;
+    viewHeight = height;
     camera.aspect = width / height;
+    // A portrait window keeps the same horizontal view: the vertical field widens to match the narrower aspect.
+    const halfFov = (CAMERA.fov * Math.PI) / 360;
+    camera.fov = camera.aspect < 1 ? (2 * Math.atan(Math.tan(halfFov) / camera.aspect) * 180) / Math.PI : CAMERA.fov;
     camera.updateProjectionMatrix();
-    applyViewOffset();
     if (reduceMotion) draw();
   }
 
@@ -1233,7 +1481,7 @@ export function createOfficeScene(
       refreshSlot(slot);
     }
     refreshDashboard(next.summary);
-    updateLabels();
+    draw();
     start();
   }
 
@@ -1245,7 +1493,7 @@ export function createOfficeScene(
   function onScroll(): void {
     // No loop under reduced motion means labels must follow the canvas while a parent scrolls.
     if (!reduceMotion || disposed) return;
-    updateLabels();
+    draw();
   }
 
   function onVisibilityChange(): void {
@@ -1325,7 +1573,6 @@ export function createOfficeScene(
     document.removeEventListener("scroll", onScroll, true);
     canvas.style.cursor = previousCursor;
     controls.dispose();
-    camera.clearViewOffset();
     obstruction = null;
     for (const panel of dashboard.panels) panel.texture.dispose();
     const geometries = new Set<BufferGeometryLike>();
@@ -1347,5 +1594,5 @@ export function createOfficeScene(
   refreshDashboard(initial.summary);
   resize();
   update(initial);
-  return { update, resize, setConsoleWidth, setObstruction, dispose };
+  return { update, resize, setObstruction, refresh, dispose };
 }

@@ -110,7 +110,7 @@ test("the scene has a neon dark room and a daylight light room", () => {
   assert.match(src, /theme: OfficeThemeMode/);
 });
 
-test("the dashboard canvases draw only roster, status, selection and skill data", () => {
+test("the dashboard canvases draw only roster, status, selection and the selected agent's real card data", () => {
   const src = sceneSrc();
   for (const field of ["summary.project", "summary.occupied", "summary.capacity", "summary.available", "summary.answering", "summary.error"]) {
     assert.ok(src.includes(field), `dashboard reads ${field}`);
@@ -121,25 +121,24 @@ test("the dashboard canvases draw only roster, status, selection and skill data"
   assert.match(src, /agent\.status/);
   assert.match(src, /summary\.selected/);
   assert.match(src, /selected\.name/);
-  assert.match(src, /selected\.focus/);
+  assert.match(src, /selected\.source/);
+  assert.match(src, /selected\.template/);
+  assert.match(src, /selected\.question/);
+  assert.match(src, /selected\.answer/);
   assert.match(src, /selected\.skill/);
   assert.match(src, /selected\.status/);
   assert.doesNotMatch(src, /\b(revenue|pipeline|profit|sales|ARR|MRR)\b/i, "no invented financial metrics");
 });
 
-test("the dashboard canvases are sized and typed for the smallest stage height", () => {
+test("the wall screens are sized to their canvases, on an arc, and the selected screen is the largest", () => {
   const src = sceneSrc();
-  assert.match(src, /DASHBOARD_SIDE_WIDTH = 4\.15/);
-  assert.match(src, /DASHBOARD_CENTER_WIDTH = 5/);
-  assert.match(src, /DASHBOARD_HEIGHT = 2\.4/);
-  assert.match(src, /DASHBOARD_CANVAS_SIDE = \{ width: 768, height: 444 \}/);
-  assert.match(src, /DASHBOARD_CANVAS_CENTER = \{ width: 925, height: 444 \}/);
+  assert.match(src, /const ARC_RADIUS = 9\.2;/);
+  assert.match(src, /const DASHBOARD_Y = 2\.7;/);
+  assert.match(src, /canvas: \{ width: 980, height: 640 \} \}/, "the selected screen has the largest canvas");
   assert.match(src, /setDashboardFont\(ctx, 700, 130\)/, "the workstation count stays large");
   assert.match(src, /setDashboardFont\(ctx, 600, 48\)/, "the project status labels stay legible at the minimum stage");
-  assert.match(src, /setDashboardFont\(ctx, 700, 64\)/, "the project status counts stay legible at the minimum stage");
-  assert.match(src, /setDashboardFont\(ctx, 700, 86\)/, "the selected agent name stays large");
-  assert.match(src, /setDashboardFont\(ctx, 700, 62\)/, "the selected agent status stays large");
-  assert.doesNotMatch(src, /setDashboardFont\(ctx, 600, 24\)/, "the old tiny project status labels are gone");
+  assert.match(src, /screen\.rotation\.y = -spec\.angle;/, "each screen faces the room's centre");
+  assert.match(src, /screen\.rotation\.x = 0\.05;/, "a slight tilt toward the camera");
 });
 
 test("the wall roster reflows for up to eight agents and shows each real status word", () => {
@@ -172,13 +171,42 @@ test("theme changes recreate the scene without a second renderer dependency", ()
   assert.match(screen, /createOfficeScene\(canvas, sceneStateRef\.current, \{[\s\S]*?\}, theme\)/);
 });
 
-test("the console shift uses the camera's view offset for both the room and picking, is reset on resize and dispose, and hides labels under the console", () => {
+
+test("the dark room is a neon command room and the daylight room keeps its bright palette, with every new key in both themes", () => {
   const src = sceneSrc();
-  assert.match(src, /camera\.setViewOffset\(viewWidth, viewHeight, viewShift, 0, viewWidth, viewHeight\)/);
-  assert.match(src, /else camera\.clearViewOffset\(\);/);
-  assert.match(src, /function resize\(\): void \{[\s\S]*?applyViewOffset\(\);[\s\S]*?\}/, "a resize reapplies the shift");
-  assert.match(src, /camera\.clearViewOffset\(\);\s*obstruction = null;/, "dispose resets the view and the obstruction");
-  assert.match(src, /raycaster\.setFromCamera\(pointer, camera\);/, "picking reads the same shifted projection");
-  assert.match(src, /rectContainsPoint\(obstruction, x, y\)/);
-  assert.match(src, /return \{ update, resize, setConsoleWidth, setObstruction, dispose \};/);
+  for (const key of ["trim", "inlay", "seatEmpty", "seatAvailable", "seatSelected", "seatAnswering", "seatError"]) {
+    assert.match(src, new RegExp(`${key}: 0x[0-9a-f]{6},`), `${key} is a palette value`);
+    assert.match(src, new RegExp(`${key}: c\\(colors\\.${key}\\)`), `${key} is read into the palette`);
+  }
+  assert.match(src, /rimColor: 0x2fd6ff,/);
+  assert.match(src, /rimColor: 0xffffff,/);
+  assert.match(src, /glowScale: 1,\s*neon: true,/, "dark is the full neon treatment");
+  assert.match(src, /glowScale: 0\.55,\s*neon: false,/, "daylight rings are softer");
+  assert.match(src, /new THREE\.DirectionalLight\(themeSpec\.rimColor, themeSpec\.rimIntensity\)/);
+});
+
+test("the seat rings and the name chips are built from the real status with no post-processing and no new textures", () => {
+  const src = sceneSrc();
+  assert.match(src, /const look = seatRingLook\(status, selected\);/);
+  assert.match(src, /slot\.seatRingMaterial\.opacity = look\.ring \* themeSpec\.glowScale;/);
+  assert.match(src, /slot\.seatHalo\.visible = look\.halo > 0;/);
+  assert.match(src, /slot\.chipName\.textContent = chip\.name;/, "agent names are set as text, never as markup");
+  assert.match(src, /label\.append\(chipDot, chipName, chipState\);/);
+  assert.doesNotMatch(src, /innerHTML|insertAdjacentHTML/, "no markup from data");
+  assert.doesNotMatch(src, /EffectComposer|UnrealBloomPass|postprocessing/, "no post-processing pipeline");
+  assert.equal((src.match(/new THREE\.CanvasTexture\(/g) ?? []).length, 1, "only the dashboard wall uses a texture, so dispose stays complete");
+  assert.match(src, /AdditiveBlending: number;/);
+  assert.match(src, /blending: themeSpec\.neon \? THREE\.AdditiveBlending : THREE\.NormalBlending/);
+});
+
+test("the answering pulse runs only with motion allowed; under reduced motion the rings stay static and brighter", () => {
+  const src = sceneSrc();
+  assert.match(src, /if \(!reduceMotion\) animateAnswering\(performance\.now\(\)\);/);
+  assert.match(src, /slot\.seatRingMaterial\.opacity = Math\.min\(1, 0\.95 \* pulse\) \* themeSpec\.glowScale;/);
+});
+
+test("the name label is absolutely placed inside the stage layer, never fixed to the page", () => {
+  const src = sceneSrc();
+  assert.match(src, /const labelStyle = \["position:absolute", "left:0", "top:0", "display:none"/);
+  assert.doesNotMatch(src, /"position:fixed"/);
 });

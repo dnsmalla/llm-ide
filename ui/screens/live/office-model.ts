@@ -57,7 +57,19 @@ export interface OfficeDashboardAgent {
   name: string;
   status: OfficeAgentStatus;
 }
-export interface OfficeDashboardSelection { name: string; focus: string; skill: string; status: OfficeAgentStatus }
+/** The selected agent as the wall screen shows it: every field is a real roster fact or the latest real exchange. */
+export interface OfficeDashboardSelection {
+  name: string;
+  focus: string;
+  skill: string;
+  status: OfficeAgentStatus;
+  source: string;
+  template: string;
+  question: string | null;
+  answer: string | null;
+}
+/** The latest exchange of the selected agent: its last question and the answer text, or null while it is pending. */
+export interface OfficeLatestExchange { question: string; answer: string | null }
 export interface OfficeDashboardSummary {
   project: string;
   /** Occupied workstations, out of the eight the office can show. */
@@ -76,13 +88,15 @@ export interface OfficeDashboardInput {
   selectedId: string | null;
   /** Per-agent status from the screen; a missing entry is an available agent. */
   statuses?: Readonly<Record<string, OfficeAgentStatus>>;
+  /** The selected agent's latest exchange, from the screen's real turns. */
+  latest?: OfficeLatestExchange | null;
 }
 
 /**
  * The wall dashboards' only data source. Every number here is a fact from the roster, the
  * selection and the ask flow — the scene draws no invented metrics.
  */
-export function officeDashboardSummary({ project, agents, selectedId, statuses = {} }: OfficeDashboardInput): OfficeDashboardSummary {
+export function officeDashboardSummary({ project, agents, selectedId, statuses = {}, latest = null }: OfficeDashboardInput): OfficeDashboardSummary {
   const shown = agents.agents.slice(0, MAX_OFFICE_AGENTS);
   let available = 0;
   let answering = 0;
@@ -96,7 +110,16 @@ export function officeDashboardSummary({ project, agents, selectedId, statuses =
     else available += 1;
     roster.push({ id: agent.id, name: agent.name, status });
     if (agent.id === selectedId) {
-      selected = { name: agent.name, focus: officeAgentFocus(agent), skill: agent.skillId, status };
+      selected = {
+        name: agent.name,
+        focus: officeAgentFocus(agent),
+        skill: agent.skillId,
+        status,
+        source: SOURCE_LABELS[agent.source],
+        template: agent.template || "Skill default",
+        question: latest ? officeExcerpt(latest.question, 140) : null,
+        answer: latest?.answer ? officeExcerpt(latest.answer, 220) : null,
+      };
     }
   }
   return {
@@ -112,16 +135,95 @@ export function officeDashboardSummary({ project, agents, selectedId, statuses =
 }
 
 export interface OfficeTurn { question: string; answer: AgentReply | null; error: string | null }
-const CONSOLE_GAP_PX = 24;
-/** How far (px) the room moves left so the docked console does not cover it. 0 when there is no console or it is a bottom sheet. */
-export function consoleViewShift(canvasWidth: number, consoleWidth: number, sheet: boolean): number {
-  if (sheet || !(consoleWidth > 0) || !(canvasWidth > 0)) return 0;
-  return Math.round(Math.min(consoleWidth + CONSOLE_GAP_PX, canvasWidth * 0.5));
+/** A short line for a card: whitespace collapsed, cut at a word boundary with an ellipsis when it is too long. */
+export function officeExcerpt(text: string, max: number): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  const chars = Array.from(flat);
+  if (chars.length <= max) return flat;
+  // Counted and cut by code point, so an emoji or a CJK character is never split.
+  const head = chars.slice(0, max - 1).join("");
+  const word = head.lastIndexOf(" ");
+  return `${(word > 0 && word > head.length * 0.6 ? head.slice(0, word) : head).trimEnd()}…`;
+}
+/**
+ * Word-wraps text to at most maxLines lines of maxWidth, measured by `measure`. A word wider than a line is broken by
+ * code point, so CJK text (no spaces) and long URLs wrap too; the last line ends with an ellipsis when text does not fit.
+ */
+export function wrapText(text: string, maxWidth: number, maxLines: number, measure: (value: string) => number): string[] {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(" ")) {
+    const next = line ? `${line} ${word}` : word;
+    if (measure(next) <= maxWidth) {
+      line = next;
+      continue;
+    }
+    if (line) lines.push(line);
+    line = "";
+    for (const ch of Array.from(word)) {
+      const candidate = line + ch;
+      if (line === "" || measure(candidate) <= maxWidth) {
+        line = candidate;
+      } else {
+        lines.push(line);
+        line = ch;
+      }
+    }
+  }
+  if (line) lines.push(line);
+  if (lines.length > maxLines) {
+    lines.length = maxLines;
+    const chars = Array.from(lines[maxLines - 1] ?? "");
+    while (chars.length > 0 && measure(`${chars.join("")}…`) > maxWidth) chars.pop();
+    lines[maxLines - 1] = `${chars.join("").trimEnd()}…`;
+  }
+  return lines;
+}
+/** The latest exchange of a conversation: the last live turn's question and its answer text (null while pending). */
+export function officeLatestExchange(turns: readonly OfficeTurn[]): OfficeLatestExchange | null {
+  const live = officeLiveTurns(turns);
+  const last = live[live.length - 1];
+  return last ? { question: last.question, answer: last.answer?.text ?? null } : null;
+}
+/**
+ * A seated agent's head in world space. The desk group is turned by `rotation` about the vertical axis, and the
+ * avatar sits at (0, y, localZ) in that group, so the chip's anchor is computed from the same transform the scene uses.
+ */
+export function seatHeadAnchor(desk: { x: number; z: number; rotation: number }, localZ: number, y: number): { x: number; y: number; z: number } {
+  const c = Math.cos(desk.rotation);
+  const s = Math.sin(desk.rotation);
+  return { x: desk.x + localZ * s, y, z: desk.z + localZ * c };
+}
+/**
+ * NDC (-1..1, y up) to the pixels of the label layer. The canvas's own client rect is the viewport the renderer draws
+ * into, and the layer may sit at a different place in the page, so both rects are needed.
+ */
+export function ndcToLayerPixels(ndcX: number, ndcY: number, canvas: ScreenRect, layer: ScreenRect): { x: number; y: number; viewX: number; viewY: number } {
+  const viewX = canvas.left + (ndcX * 0.5 + 0.5) * (canvas.right - canvas.left);
+  const viewY = canvas.top + (-ndcY * 0.5 + 0.5) * (canvas.bottom - canvas.top);
+  return { x: viewX - layer.left, y: viewY - layer.top, viewX, viewY };
 }
 export interface ScreenRect { left: number; top: number; right: number; bottom: number }
 /** A name label whose point falls inside the console is hidden, so no label paints over the panel. */
 export function rectContainsPoint(rect: ScreenRect | null, x: number, y: number): boolean {
   return rect !== null && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+}
+/** The state word a name chip shows, the same words as the roster. */
+export const OFFICE_STATUS_WORD: Readonly<Record<OfficeAgentStatus, string>> = { available: "Available", answering: "Answering", error: "Error" };
+/** A name chip's text. Set with textContent only: agent names are data, never markup. */
+export function officeChipText(name: string, status: OfficeAgentStatus): { name: string; state: string } {
+  return { name, state: OFFICE_STATUS_WORD[status] };
+}
+export type SeatTone = "empty" | "available" | "selected" | "answering" | "error";
+export interface SeatRingLook { tone: SeatTone; ring: number; halo: number }
+/** A seat's floor ring, from the real status only: an empty seat is dim, a free one cyan, the selected one brighter,
+ * answering amber and error red. Strengths are before the theme's glow scale. */
+export function seatRingLook(status: OfficeAgentStatus | null, selected: boolean): SeatRingLook {
+  if (status === null) return { tone: "empty", ring: 0.28, halo: 0 };
+  if (status === "answering") return { tone: "answering", ring: 0.95, halo: 0.5 };
+  if (status === "error") return { tone: "error", ring: 0.95, halo: 0.42 };
+  if (selected) return { tone: "selected", ring: 0.95, halo: 0.45 };
+  return { tone: "available", ring: 0.6, halo: 0.2 };
 }
 /** The text a question reads when a newer question replaces it before its answer arrives. */
 export const CANCELLED_TURN = "Cancelled: replaced by another question";
