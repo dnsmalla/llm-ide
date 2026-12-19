@@ -59,7 +59,9 @@ test("the scene's overlay labels use their own class and disposal releases the W
   assert.match(src, /label\.className = "of-scene-label"/);
   assert.doesNotMatch(src, /label\.className = "of-label"/);
   assert.match(src, /label\.style\.cssText = labelStyle;/);
-  assert.match(src, /"position:fixed"/);
+  assert.match(src, /"position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:1;"/, "the label layer is inside the stage, not the page");
+  assert.doesNotMatch(src, /document\.body\.appendChild\(labelLayer\)/);
+  assert.match(src, /host\.appendChild\(labelLayer\)/);
   assert.doesNotMatch(src, /"border:1px solid transparent"/, "state borders must come from office.css, not inline");
   assert.doesNotMatch(src, /"box-shadow:/, "state glow must come from office.css, not inline");
   assert.match(src, /forceContextLoss\(\): void;/);
@@ -168,4 +170,15 @@ test("theme changes recreate the scene without a second renderer dependency", ()
   assert.match(screen, /attributeFilter:\s*\["data-theme"\]/);
   assert.match(screen, /}, \[active, theme, sceneRetry\]\);/);
   assert.match(screen, /createOfficeScene\(canvas, sceneStateRef\.current, \{[\s\S]*?\}, theme\)/);
+});
+
+test("the console shift uses the camera's view offset for both the room and picking, is reset on resize and dispose, and hides labels under the console", () => {
+  const src = sceneSrc();
+  assert.match(src, /camera\.setViewOffset\(viewWidth, viewHeight, viewShift, 0, viewWidth, viewHeight\)/);
+  assert.match(src, /else camera\.clearViewOffset\(\);/);
+  assert.match(src, /function resize\(\): void \{[\s\S]*?applyViewOffset\(\);[\s\S]*?\}/, "a resize reapplies the shift");
+  assert.match(src, /camera\.clearViewOffset\(\);\s*obstruction = null;/, "dispose resets the view and the obstruction");
+  assert.match(src, /raycaster\.setFromCamera\(pointer, camera\);/, "picking reads the same shifted projection");
+  assert.match(src, /rectContainsPoint\(obstruction, x, y\)/);
+  assert.match(src, /return \{ update, resize, setConsoleWidth, setObstruction, dispose \};/);
 });

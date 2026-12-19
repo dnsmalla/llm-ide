@@ -112,6 +112,17 @@ export function officeDashboardSummary({ project, agents, selectedId, statuses =
 }
 
 export interface OfficeTurn { question: string; answer: AgentReply | null; error: string | null }
+const CONSOLE_GAP_PX = 24;
+/** How far (px) the room moves left so the docked console does not cover it. 0 when there is no console or it is a bottom sheet. */
+export function consoleViewShift(canvasWidth: number, consoleWidth: number, sheet: boolean): number {
+  if (sheet || !(consoleWidth > 0) || !(canvasWidth > 0)) return 0;
+  return Math.round(Math.min(consoleWidth + CONSOLE_GAP_PX, canvasWidth * 0.5));
+}
+export interface ScreenRect { left: number; top: number; right: number; bottom: number }
+/** A name label whose point falls inside the console is hidden, so no label paints over the panel. */
+export function rectContainsPoint(rect: ScreenRect | null, x: number, y: number): boolean {
+  return rect !== null && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+}
 /** The text a question reads when a newer question replaces it before its answer arrives. */
 export const CANCELLED_TURN = "Cancelled: replaced by another question";
 /** The turns that count as conversation: a cancelled question is shown but is not history and does not set status. */

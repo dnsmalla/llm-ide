@@ -17,7 +17,7 @@ import {
   type MeetingAgent,
   type MeetingAgents,
 } from "../meeting/agents.ts";
-import { STATUS_LABEL } from "../meeting/chat.ts";
+import { STATUS_LABEL, initials } from "../meeting/chat.ts";
 import { needsFolderAllowed } from "../meeting/meeting-model.ts";
 import { createVoice, readSound, type SoundPrefs, type Voice } from "../meeting/speech.ts";
 import {
@@ -247,6 +247,10 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
   const askTurn = useRef<{ agentId: string; index: number } | null>(null);
   // The blocked turn (folder not allowed) as of the last render, so a new ask can cancel it without a stale closure.
   const blockedRef = useRef<BlockedAsk | null>(null);
+  // The console's element and heading, and whether the next selection came from a user action (it then takes focus).
+  const consoleRef = useRef<HTMLElement | null>(null);
+  const consoleHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const focusConsoleOnSelect = useRef(false);
   blockedRef.current = blocked;
   const [allowing, setAllowing] = useState(false);
   const mounted = useRef(true);
@@ -362,7 +366,7 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
   };
   const openEdit = (agent: MeetingAgent) => {
     if (!projectRoot || asking !== null) return;
-    // Close the roster/agent overlay so AgentDialog alone is aria-modal.
+    // Close the roster overlay and the console so AgentDialog alone is aria-modal.
     setRosterOpen(false);
     setSelectedId(null);
     setEditing(agent);
@@ -371,7 +375,8 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
     const next = removeAgent(agents, id);
     if (next === agents) return;
     changeAgents(next);
-    if (selectedId === id) setSelectedId(null);
+    // The console may be the one being removed, with focus inside it: hand focus back before it unmounts.
+    if (selectedId === id) closeConsole();
   };
 
   const updateTurn = (agentId: string, index: number, patch: Partial<OfficeTurn>) => {
@@ -493,7 +498,7 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
     let scene: OfficeScene | null = null;
     try {
       scene = createOfficeScene(canvas, sceneStateRef.current, {
-        select: (id) => setSelectedId(id),
+        select: (id) => { focusConsoleOnSelect.current = id !== null; setSelectedId(id); },
         addAgent: () => {
           if (projectRootRef.current && agentsRef.current.agents.length < MAX_AGENTS && sceneStateRef.current.answering.size === 0) setEditing(null);
         },
@@ -524,8 +529,8 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
   const fallback = active && sceneStatus === "unavailable";
   // Every dialog in front of the office makes the room inert, including the shared Add/Edit
   // AgentDialog. It is a sibling of the room, so making the room inert does not inert the dialog itself.
-  const overlayOpen = rosterOpen || selectedAgent !== null;
-  const modalOpen = overlayOpen || editing !== undefined;
+  // The selected-agent console is docked and not modal: the room stays live while it is open.
+  const modalOpen = rosterOpen || editing !== undefined;
 
   // A post-mount WebGL failure removes the HUD's Agents button. If focus was in the office, move it
   // into the full-screen fallback; the persistent live region below announces the same failure.
@@ -549,6 +554,35 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
     if (fallbackRef.current?.isConnected) return fallbackRef.current;
     return null;
   }, []);
+  // Close the console and hand focus back to the HUD (or the fallback), which stays in the room.
+  const closeConsole = () => {
+    setSelectedId(null);
+    getRestoreFocus()?.focus();
+  };
+  // A desk click or a roster Select moves focus into the console heading. The initial state and Edit/Remove do not.
+  useEffect(() => {
+    if (!focusConsoleOnSelect.current) return;
+    focusConsoleOnSelect.current = false;
+    consoleHeadingRef.current?.focus();
+  }, [selectedId]);
+  // The room shifts left and hides name labels under the console. A narrow window's bottom sheet only covers labels.
+  const consoleOpen = selectedAgent !== null;
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    const el = consoleRef.current;
+    if (!el) { scene.setConsoleWidth(0); scene.setObstruction(null); return; }
+    const sync = () => {
+      const rect = el.getBoundingClientRect();
+      const sheet = typeof window !== "undefined" && window.matchMedia?.("(max-width: 720px)").matches === true;
+      scene.setConsoleWidth(sheet ? 0 : rect.width);
+      scene.setObstruction({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom });
+    };
+    sync();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(sync);
+    observer?.observe(el);
+    return () => observer?.disconnect();
+  }, [consoleOpen, sceneStatus]);
   // Closing the Add/Edit editor unmounts it while the room was inert, and AgentDialog then restores focus to the body.
   // This runs after that commit, when the room is live again, and puts focus back on the HUD (or the fallback).
   const wasEditing = useRef(false);
@@ -565,7 +599,7 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
       selectedId={selectedId}
       projectRoot={projectRoot}
       asking={asking}
-      onSelect={(agent) => { setRosterOpen(false); setSelectedId(agent.id); }}
+      onSelect={(agent) => { focusConsoleOnSelect.current = true; setRosterOpen(false); setSelectedId(agent.id); }}
       onEdit={openEdit}
       onRemove={(agent) => removeFromOffice(agent.id)}
       onAdd={openAdd}
@@ -593,10 +627,103 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
               </button>
             </div>
           )}
+      {selectedAgent && (
+        <aside ref={consoleRef} tabIndex={-1} className="of-console" data-kind="console" aria-label={`${selectedAgent.name} console`}
+          onKeyDown={(e) => {
+            // Escape closes the console only while focus is inside it; the room stays live and interactive.
+            if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeConsole(); }
+          }}>
+          <header className="of-console-head">
+            <span className="of-console-avatar" aria-hidden="true">{initials(selectedAgent.name)}</span>
+            <div className="of-console-id">
+              <h2 ref={consoleHeadingRef} tabIndex={-1} id="of-agent-title" className="of-console-name">{selectedAgent.name}</h2>
+              <StatusMark status={statusOf(selectedAgent.id)} />
+            </div>
+            <Button onClick={closeConsole} label={`Close ${selectedAgent.name}`}>Close</Button>
+          </header>
+          <div className="of-console-body">
+            <p className="of-sr" role="status" aria-live="polite" aria-atomic="true" data-live="answer">{announcement}</p>
+            <dl className="of-facts">
+              <div><dt>Source</dt><dd>{SOURCE_LABELS[selectedAgent.source]}</dd></div>
+              {selectedAgent.source === "folder" && (
+                <div><dt>Folder</dt><dd>{selectedAgent.folder === "." ? "The whole project" : selectedAgent.folder}</dd></div>
+              )}
+              <div><dt>Skill</dt><dd>{selectedAgent.skillId}</dd></div>
+              <div><dt>Template</dt><dd>{selectedAgent.template || "Skill default"}</dd></div>
+            </dl>
+            <section className="of-ask" aria-label={`Ask ${selectedAgent.name}`}>
+              <h3 className="of-label">Ask</h3>
+              {turnsList.length > 0 ? (
+                <ol className="of-turns" aria-label={`Conversation with ${selectedAgent.name}`}>
+                  {turnsList.map((turn, index) => (
+                    <li key={index} className="of-turn" data-status={turn.answer ? "answered" : turn.error ? "error" : "pending"}>
+                      <p className="of-question"><span className="of-question-name">You</span>{turn.question}</p>
+                      {turn.answer && (
+                        <div className="of-answer">
+                          <div className="of-answer-head">
+                            <span className="of-speaker">{turn.answer.speaker}</span>
+                            {turn.answer.status && <span className="of-tag" data-status={turn.answer.status}><span className="of-dot" aria-hidden="true" />{STATUS_LABEL[turn.answer.status]}</span>}
+                          </div>
+                          <p className="of-answer-text">{turn.answer.text}</p>
+                          {turn.answer.facts.length > 0 && (
+                            <details className="of-evidence">
+                              <summary>Evidence</summary>
+                              <ul>{turn.answer.facts.map((fact, i) => <li key={i}>{fact}</li>)}</ul>
+                            </details>
+                          )}
+                          {(turn.answer.note ?? turn.answer.model) && <p className="of-answer-foot">{turn.answer.note ?? `Written by ${turn.answer.model}.`}</p>}
+                        </div>
+                      )}
+                      {turn.error && <p className="of-turn-error" role="alert">{turn.error}</p>}
+                      {!turn.answer && !turn.error && asking === selectedAgent.id && (
+                        <p className="of-typing" role="status">{selectedAgent.name} is answering<span className="of-dots" aria-hidden="true"><i /><i /><i /></span></p>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              ) : <p className="of-agent-detail">No questions yet. Ask {selectedAgent.name} about its evidence.</p>}
+              <div className="of-compose">
+                <textarea
+                  className="st-input of-input"
+                  rows={2}
+                  value={draft}
+                  maxLength={1000}
+                  placeholder={`Ask ${selectedAgent.name} about its evidence`}
+                  aria-label={`Ask ${selectedAgent.name} a question`}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      ask();
+                    }
+                  }}
+                />
+                <Button tone="primary" onClick={ask} disabled={!projectRoot || asking !== null || draft.trim() === ""}>Ask</Button>
+              </div>
+            </section>
+
+            {selectedBlocked && projectRoot && (
+              <div className="of-allow">
+                <StatusBanner severity="warning" message={ALLOW_MESSAGE} />
+                <div className="of-actions"><Button tone="primary" onClick={allowAndAsk} disabled={allowing}>Allow this folder and ask again</Button></div>
+              </div>
+            )}
+            {error && <StatusBanner severity="error" message={error} onDismiss={() => setError(null)} />}
+
+            <div className="of-overlay-actions">
+              <Button onClick={() => openEdit(selectedAgent)} disabled={!selectedCanManage} label={`Edit ${selectedAgent.name}`}>Edit agent</Button>
+              <Button onClick={() => removeFromOffice(selectedAgent.id)} disabled={!selectedCanRemove}
+                label={agents.agents.length <= 1 ? `Remove ${selectedAgent.name} (a meeting needs at least one agent)` : `Remove ${selectedAgent.name} from the office`}>Remove agent</Button>
+              <Button onClick={onOpenAgentMeeting} label="Open the Agent meeting tab">Open Agent meeting</Button>
+              <OfficeMeetingControls meeting={meeting} projectRoot={projectRoot} live={false} onStart={startAgentMeeting} onControl={onControlMeeting} />
+            </div>
+          </div>
+        </aside>
+      )}
         </div>
 
         {fallback && (
-          <div ref={fallbackRef} className="of-fallback" data-fallback="true" role="region"
+          <div ref={fallbackRef} className="of-fallback" data-fallback="true" data-console={selectedAgent ? "true" : undefined} role="region"
             aria-label="AI Office fallback roster" aria-describedby="of-fallback-note" tabIndex={-1}>
             <div className="of-fallback-inner">
               <p id="of-fallback-note" className="of-fallback-note">{FALLBACK_MESSAGE}</p>
@@ -611,90 +738,6 @@ export function OfficeScreen({ active, projectRoot, deps, onOpenAgentMeeting, on
         <OfficeOverlay kind="roster" title="Agents" titleId="of-roster-title" closeLabel="Close the agent roster"
           getRestoreFocus={getRestoreFocus} onClose={() => setRosterOpen(false)}>
           {roster}
-        </OfficeOverlay>
-      )}
-
-      {selectedAgent && (
-        <OfficeOverlay kind="agent" title={selectedAgent.name} titleId="of-agent-title"
-          closeLabel={`Close ${selectedAgent.name}`} getRestoreFocus={getRestoreFocus} onClose={() => setSelectedId(null)}>
-          <p className="of-sr" role="status" aria-live="polite" aria-atomic="true" data-live="answer">{announcement}</p>
-          <div className="of-agent-status">
-            <StatusMark status={statusOf(selectedAgent.id)} />
-          </div>
-          <dl className="of-facts">
-            <div><dt>Source</dt><dd>{SOURCE_LABELS[selectedAgent.source]}</dd></div>
-            {selectedAgent.source === "folder" && (
-              <div><dt>Folder</dt><dd>{selectedAgent.folder === "." ? "The whole project" : selectedAgent.folder}</dd></div>
-            )}
-            <div><dt>Skill</dt><dd>{selectedAgent.skillId}</dd></div>
-            <div><dt>Template</dt><dd>{selectedAgent.template || "Skill default"}</dd></div>
-          </dl>
-          <section className="of-ask" aria-label={`Ask ${selectedAgent.name}`}>
-            <h3 className="of-label">Ask</h3>
-            {turnsList.length > 0 ? (
-              <ol className="of-turns" aria-label={`Conversation with ${selectedAgent.name}`}>
-                {turnsList.map((turn, index) => (
-                  <li key={index} className="of-turn" data-status={turn.answer ? "answered" : turn.error ? "error" : "pending"}>
-                    <p className="of-question"><span className="of-question-name">You</span>{turn.question}</p>
-                    {turn.answer && (
-                      <div className="of-answer">
-                        <div className="of-answer-head">
-                          <span className="of-speaker">{turn.answer.speaker}</span>
-                          {turn.answer.status && <span className="of-tag" data-status={turn.answer.status}><span className="of-dot" aria-hidden="true" />{STATUS_LABEL[turn.answer.status]}</span>}
-                        </div>
-                        <p className="of-answer-text">{turn.answer.text}</p>
-                        {turn.answer.facts.length > 0 && (
-                          <details className="of-evidence">
-                            <summary>Evidence</summary>
-                            <ul>{turn.answer.facts.map((fact, i) => <li key={i}>{fact}</li>)}</ul>
-                          </details>
-                        )}
-                        {(turn.answer.note ?? turn.answer.model) && <p className="of-answer-foot">{turn.answer.note ?? `Written by ${turn.answer.model}.`}</p>}
-                      </div>
-                    )}
-                    {turn.error && <p className="of-turn-error" role="alert">{turn.error}</p>}
-                    {!turn.answer && !turn.error && asking === selectedAgent.id && (
-                      <p className="of-typing" role="status">{selectedAgent.name} is answering<span className="of-dots" aria-hidden="true"><i /><i /><i /></span></p>
-                    )}
-                  </li>
-                ))}
-              </ol>
-            ) : <p className="of-agent-detail">No questions yet. Ask {selectedAgent.name} about its evidence.</p>}
-            <div className="of-compose">
-              <textarea
-                className="st-input of-input"
-                rows={2}
-                value={draft}
-                maxLength={1000}
-                placeholder={`Ask ${selectedAgent.name} about its evidence`}
-                aria-label={`Ask ${selectedAgent.name} a question`}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    ask();
-                  }
-                }}
-              />
-              <Button tone="primary" onClick={ask} disabled={!projectRoot || asking !== null || draft.trim() === ""}>Ask</Button>
-            </div>
-          </section>
-
-          {selectedBlocked && projectRoot && (
-            <div className="of-allow">
-              <StatusBanner severity="warning" message={ALLOW_MESSAGE} />
-              <div className="of-actions"><Button tone="primary" onClick={allowAndAsk} disabled={allowing}>Allow this folder and ask again</Button></div>
-            </div>
-          )}
-          {error && <StatusBanner severity="error" message={error} onDismiss={() => setError(null)} />}
-
-          <div className="of-overlay-actions">
-            <Button onClick={() => openEdit(selectedAgent)} disabled={!selectedCanManage} label={`Edit ${selectedAgent.name}`}>Edit agent</Button>
-            <Button onClick={() => removeFromOffice(selectedAgent.id)} disabled={!selectedCanRemove}
-              label={agents.agents.length <= 1 ? `Remove ${selectedAgent.name} (a meeting needs at least one agent)` : `Remove ${selectedAgent.name} from the office`}>Remove agent</Button>
-            <Button onClick={onOpenAgentMeeting} label="Open the Agent meeting tab">Open Agent meeting</Button>
-            <OfficeMeetingControls meeting={meeting} projectRoot={projectRoot} live={false} onStart={startAgentMeeting} onControl={onControlMeeting} />
-          </div>
         </OfficeOverlay>
       )}
 

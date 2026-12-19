@@ -10,6 +10,9 @@ import {
   type OfficeDashboardSummary,
   type OfficeDeskEntry,
   type OfficeThemeMode,
+  type ScreenRect,
+  consoleViewShift,
+  rectContainsPoint,
 } from "./office-model.ts";
 
 // @types/three is not a desktop dependency (the bundled Three package ships no declarations) and
@@ -72,6 +75,8 @@ interface PerspectiveCameraLike extends Object3DLike {
   aspect: number;
   updateProjectionMatrix(): void;
   lookAt(x: number, y: number, z: number): void;
+  setViewOffset(fullWidth: number, fullHeight: number, x: number, y: number, width: number, height: number): void;
+  clearViewOffset(): void;
 }
 interface WebGLRendererLike {
   setClearColor(color: number, alpha: number): void;
@@ -158,6 +163,10 @@ export interface OfficeSceneCallbacks {
 export interface OfficeScene {
   update(state: OfficeSceneState): void;
   resize(): void;
+  /** The docked console's width in px (0 clears it). The room shifts left by that much; picking follows the same projection. */
+  setConsoleWidth(widthPx: number): void;
+  /** The viewport rect the console covers; name labels under it are hidden. null clears it. */
+  setObstruction(rect: ScreenRect | null): void;
   dispose(): void;
 }
 
@@ -690,6 +699,9 @@ export function createOfficeScene(
   if (!webglAvailable(canvas)) return null;
   if (!threeModule || !orbitControlsClass) return null;
   if (typeof window === "undefined" || typeof document === "undefined" || !document.body) return null;
+  // The label layer lives inside the stage, so the console and the HUD stack above it.
+  const host = canvas.parentElement;
+  if (!host) return null;
   const THREE = threeModule;
   const OrbitControls = orbitControlsClass;
   const reduceMotion = prefersReducedMotion();
@@ -845,8 +857,8 @@ export function createOfficeScene(
   const labelLayer = document.createElement("div");
   labelLayer.className = "of-scene-labels";
   labelLayer.setAttribute("aria-hidden", "true");
-  labelLayer.style.cssText = "position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:1;";
-  document.body.appendChild(labelLayer);
+  labelLayer.style.cssText = "position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:1;";
+  host.appendChild(labelLayer);
   const labelStyle = [
     "position:fixed",
     "left:0",
@@ -1111,6 +1123,8 @@ export function createOfficeScene(
       return;
     }
     labelLayer.style.display = "";
+    // Labels are positioned in the layer's own coordinates (the layer sits in the stage, not the page).
+    const origin = labelLayer.getBoundingClientRect();
     for (const slot of slots) {
       if (!slot.agent) continue;
       labelProjection.set(slot.group.position.x, LABEL_Y, slot.group.position.z).project(camera);
@@ -1118,12 +1132,12 @@ export function createOfficeScene(
       const y = rect.top + (-labelProjection.y * 0.5 + 0.5) * rect.height;
       const inFront = labelProjection.z > -1 && labelProjection.z < 1;
       const onCanvas = x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
-      if (!inFront || !onCanvas) {
+      if (!inFront || !onCanvas || rectContainsPoint(obstruction, x, y)) {
         slot.label.style.display = "none";
         continue;
       }
       slot.label.style.display = "";
-      slot.label.style.transform = `translate(-50%,-100%) translate(${x}px,${y}px)`;
+      slot.label.style.transform = `translate(-50%,-100%) translate(${x - origin.left}px,${y - origin.top}px)`;
     }
   }
 
@@ -1170,14 +1184,39 @@ export function createOfficeScene(
     labelLayer.style.display = "none";
   }
 
+  // The room's shift for the docked console. Picking and label projection both read the camera's projection,
+  // so the shifted view is what the user sees and clicks.
+  let viewShift = 0;
+  let viewWidth = 1;
+  let viewHeight = 1;
+  let obstruction: ScreenRect | null = null;
+  function applyViewOffset(): void {
+    if (viewShift > 0) camera.setViewOffset(viewWidth, viewHeight, viewShift, 0, viewWidth, viewHeight);
+    else camera.clearViewOffset();
+  }
+  function setConsoleWidth(widthPx: number): void {
+    if (disposed) return;
+    viewShift = consoleViewShift(viewWidth, widthPx, false);
+    applyViewOffset();
+    if (reduceMotion) draw();
+  }
+  function setObstruction(rect: ScreenRect | null): void {
+    if (disposed) return;
+    obstruction = rect;
+    updateLabels();
+  }
+
   function resize(): void {
     if (disposed) return;
     const width = Math.max(1, canvas.clientWidth || canvas.width || 1);
     const height = Math.max(1, canvas.clientHeight || canvas.height || 1);
+    viewWidth = width;
+    viewHeight = height;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO));
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
+    applyViewOffset();
     if (reduceMotion) draw();
   }
 
@@ -1286,6 +1325,8 @@ export function createOfficeScene(
     document.removeEventListener("scroll", onScroll, true);
     canvas.style.cursor = previousCursor;
     controls.dispose();
+    camera.clearViewOffset();
+    obstruction = null;
     for (const panel of dashboard.panels) panel.texture.dispose();
     const geometries = new Set<BufferGeometryLike>();
     const materials = new Set<MaterialLike>();
@@ -1306,5 +1347,5 @@ export function createOfficeScene(
   refreshDashboard(initial.summary);
   resize();
   update(initial);
-  return { update, resize, dispose };
+  return { update, resize, setConsoleWidth, setObstruction, dispose };
 }

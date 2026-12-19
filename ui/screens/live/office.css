@@ -31,9 +31,7 @@
 /* On-demand glass overlays are true app-level modals: the fixed backdrop covers the Duet rail and
    app toolbar, blocks pointer input and sits below the shared AgentDialog. */
 .of-overlay-backdrop { position: fixed; inset: 0; z-index: 900; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(0 0 0 / 45%); }
-.of-overlay-backdrop[data-kind="agent"] { justify-content: flex-end; }
 .of-overlay { position: relative; display: flex; flex-direction: column; width: min(560px, 100%); max-height: calc(100vh - 32px); min-height: 0; border: 1px solid color-mix(in srgb, var(--tok-color-border) 70%, transparent); border-radius: 16px; background: color-mix(in srgb, var(--tok-color-surface) 82%, transparent); -webkit-backdrop-filter: blur(20px) saturate(150%); backdrop-filter: blur(20px) saturate(150%); box-shadow: 0 28px 80px rgb(0 0 0 / 45%); }
-.of-overlay[data-kind="agent"] { width: min(430px, 100%); }
 .of-overlay[data-kind="roster"] { width: min(620px, 100%); }
 .of-overlay-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 1px solid color-mix(in srgb, var(--tok-color-border) 70%, transparent); }
 .of-overlay-title { margin: 0; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
@@ -96,7 +94,7 @@
 .of-compose { display: flex; gap: 8px; align-items: flex-end; }
 .of-input { flex: 1; min-width: 0; min-height: 44px; padding: 8px 10px; line-height: 1.4; resize: none; }
 .of-allow { display: flex; flex-direction: column; gap: 8px; }
-.of-roster-body .st-btn, .of-overlay .st-btn { min-height: 28px; padding: 0 10px; }
+.of-roster-body .st-btn, .of-overlay .st-btn, .of-console .st-btn { min-height: 28px; padding: 0 10px; }
 .of-screen :focus-visible { outline: 2px solid var(--tok-color-accent); outline-offset: 2px; }
 
 /* Decorative motion runs only while the tab is active; reduced motion stops it entirely. */
@@ -120,10 +118,55 @@
 @media (max-width: 860px) {
   .of-hud { right: 8px; bottom: 8px; }
   .of-overlay-backdrop { padding: 8px; }
-  .of-overlay[data-kind="agent"] { width: min(390px, 100%); }
   .of-fallback { padding: 12px 10px 18px; }
 }
 @media (max-width: 640px) {
   .of-overlay-backdrop { align-items: stretch; justify-content: stretch; padding: 8px; }
-  .of-overlay, .of-overlay[data-kind="agent"], .of-overlay[data-kind="roster"] { width: 100%; max-height: calc(100vh - 16px); border-radius: 12px; }
+  .of-overlay, .of-overlay[data-kind="roster"] { width: 100%; max-height: calc(100vh - 16px); border-radius: 12px; }
 }
+
+/* The selected agent's console: a docked, non-modal panel over the right side of the room. The room stays live and
+   interactive; the console is dismissed by its Close button or Escape. Only existing theme tokens are used. */
+.of-console {
+  /* Above the full-screen fallback (z 20) so it also works in WebGL-fallback mode, below the HUD (z 30). */
+  position: absolute; z-index: 25; top: 64px; right: 16px; bottom: 56px; width: min(400px, calc(100% - 32px));
+  display: flex; flex-direction: column; min-height: 0; overflow: hidden; pointer-events: auto;
+  border: 1px solid color-mix(in srgb, var(--tok-color-border) 70%, transparent);
+  border-left: 2px solid var(--tok-color-accent);
+  border-radius: 18px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tok-color-surface) 95%, transparent), color-mix(in srgb, var(--tok-color-surface) 88%, transparent));
+  -webkit-backdrop-filter: blur(22px) saturate(160%); backdrop-filter: blur(22px) saturate(160%);
+  box-shadow: 0 24px 64px rgb(0 0 0 / 36%), -10px 0 30px color-mix(in srgb, var(--tok-color-accent) 20%, transparent);
+}
+/* A soft inner highlight along the top edge. */
+.of-console::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 1px; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--tok-color-text) 16%, transparent), transparent); pointer-events: none; }
+.of-console-head { flex: none; display: flex; align-items: center; gap: 12px; padding: 16px 16px 14px; border-bottom: 1px solid color-mix(in srgb, var(--tok-color-border) 60%, transparent); }
+.of-console-avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: 999px; background: color-mix(in srgb, var(--tok-color-accent) 26%, var(--tok-color-surface)); color: var(--tok-color-text); font-size: 15px; font-weight: 700; box-shadow: 0 0 0 2px var(--tok-color-accent), 0 0 18px color-mix(in srgb, var(--tok-color-accent) 40%, transparent); }
+.of-console-id { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.of-console-name { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.of-console-body { display: flex; flex-direction: column; gap: 14px; min-height: 0; padding: 14px 16px 16px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--tok-color-border) 80%, transparent) transparent; }
+.of-console-body::-webkit-scrollbar { width: 6px; }
+.of-console-body::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--tok-color-border) 80%, transparent); border-radius: 999px; }
+.of-console .of-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; padding: 12px; border: 1px solid color-mix(in srgb, var(--tok-color-border) 60%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--tok-color-surface) 86%, transparent); }
+.of-console .of-facts > div { display: flex; flex-direction: column; gap: 2px; }
+.of-console .of-facts dt { text-transform: uppercase; letter-spacing: .5px; font-size: 11px; }
+.of-console .of-facts dd { font-size: 13px; }
+.of-console .of-overlay-actions { border-top: none; padding-top: 4px; }
+/* The console covers the right side of the fallback roster; the roster keeps a margin so Edit and Remove stay reachable. */
+.of-fallback[data-console="true"] { padding-right: 440px; }
+@media (max-width: 720px) {
+  .of-fallback[data-console="true"] { padding-right: 12px; padding-bottom: 72%; }
+}
+/* Desk switches and answers settle in; reduced motion turns this off. */
+@media (prefers-reduced-motion: no-preference) {
+  .of-console { animation: of-console-in .22s cubic-bezier(.2, .7, .2, 1) both; }
+}
+@keyframes of-console-in { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
+/* A narrow window: the console becomes a bottom sheet that leaves the top of the room visible. */
+@media (max-width: 720px) {
+  .of-console { top: auto; left: 12px; right: 12px; bottom: 56px; width: auto; max-height: 70%; border-radius: 18px 18px 14px 14px; border-left-width: 1px; }
+}
+@media (max-width: 720px) and (prefers-reduced-motion: no-preference) {
+  .of-console { animation-name: of-sheet-in; }
+}
+@keyframes of-sheet-in { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }

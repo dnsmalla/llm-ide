@@ -209,7 +209,7 @@ test("the full-bleed root fills the panel and overlays the scene instead of addi
   assert.doesNotMatch(css, /\.of-hud\s*\{[^}]*top:/, "the floating Agents button is not a top header bar");
   assert.match(css, /\.of-fallback\s*\{[^}]*position: absolute;[^}]*inset: 0;[^}]*z-index: 20;/);
   assert.match(css, /\.of-overlay-backdrop\s*\{[^}]*position: fixed;[^}]*inset: 0;[^}]*z-index: 900;/);
-  assert.match(css, /\.of-overlay-backdrop\[data-kind="agent"\]\s*\{[^}]*justify-content: flex-end;/);
+  assert.match(css, /\.of-console\s*\{[^}]*position: absolute;[^}]*right: 16px;/);
   assert.match(css, /\.of-overlay\s*\{[^}]*max-height: calc\(100vh - 32px\);/);
   assert.doesNotMatch(css, /\.of-hud-title\s*\{|\.of-hud-project\s*\{/, "no separate title/project styles");
   assert.doesNotMatch(css, /\.of-panel\s*\{/, "no persistent inspector styles");
@@ -220,13 +220,13 @@ test("the full-bleed root fills the panel and overlays the scene instead of addi
 
 test("clicking a seat opens the agent overlay; an empty seat opens the shared AgentDialog", () => {
   const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
-  assert.match(src, /select: \(id\) => setSelectedId\(id\)/);
+  assert.match(src, /select: \(id\) => \{ focusConsoleOnSelect\.current = id !== null; setSelectedId\(id\); \}/);
   assert.match(src, /addAgent: \(\) => \{[\s\S]*?setEditing\(null\);/);
-  assert.match(src, /\{selectedAgent && \([\s\S]*?<OfficeOverlay kind="agent" title=\{selectedAgent\.name\}/);
+  assert.match(src, /\{selectedAgent && \([\s\S]*?<aside ref=\{consoleRef\} tabIndex=\{-1\} className="of-console" data-kind="console" aria-label=\{`\$\{selectedAgent\.name\} console`\}/);
   assert.match(src, /\{editing !== undefined && \([\s\S]*?<AgentDialog/);
 });
 
-test("the agent overlay is a focused modal with a close button and the agent's profile, ask and meeting actions", () => {
+test("the roster dialog stays a focused modal, and its shared overlay still closes on Escape and returns focus", () => {
   const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
   assert.match(src, /function OfficeOverlay\(/);
   assert.match(src, /role="dialog" aria-modal="true"/);
@@ -254,7 +254,7 @@ test("the Agents overlay is the accessible roster path and selecting an agent cl
   const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
   assert.match(src, /if \(e\.key === "Escape"\)/);
   assert.match(src, /<OfficeOverlay kind="roster" title="Agents"/);
-  assert.match(src, /onSelect=\{\(agent\) => \{ setRosterOpen\(false\); setSelectedId\(agent\.id\); \}\}/);
+  assert.match(src, /onSelect=\{\(agent\) => \{ focusConsoleOnSelect\.current = true; setRosterOpen\(false\); setSelectedId\(agent\.id\); \}\}/);
   assert.match(src, /onOpenMeeting=\{onOpenAgentMeeting\}/);
   assert.match(src, /onStartMeeting=\{startAgentMeeting\}/);
   assert.match(src, /onAdd=\{openAdd\}/);
@@ -266,7 +266,7 @@ test("a WebGL failure renders the accessible roster as a full-screen fallback wi
   assert.match(src, /const fallback = active && sceneStatus === "unavailable";/);
   assert.match(src, /\{fallback && \(/);
   assert.match(src, /const FALLBACK_MESSAGE = /);
-  assert.match(src, /<div ref=\{fallbackRef\} className="of-fallback" data-fallback="true" role="region"/);
+  assert.match(src, /<div ref=\{fallbackRef\} className="of-fallback" data-fallback="true" data-console=\{selectedAgent \? "true" : undefined\} role="region"/);
   assert.match(src, /aria-label="AI Office fallback roster" aria-describedby="of-fallback-note" tabIndex=\{-1\}/);
   assert.match(src, /<p id="of-fallback-note" className="of-fallback-note">\{FALLBACK_MESSAGE\}<\/p>/);
   assert.doesNotMatch(src, /className="of-fallback-note" role="status"/, "the inserted note is not the announcement mechanism");
@@ -291,8 +291,8 @@ test("a post-mount WebGL failure moves focus into the fallback and announces it 
 
 test("every office dialog makes the room inert, including the shared AgentDialog", () => {
   const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
-  assert.match(src, /const overlayOpen = rosterOpen \|\| selectedAgent !== null;/);
-  assert.match(src, /const modalOpen = overlayOpen \|\| editing !== undefined;/);
+  assert.match(src, /const modalOpen = rosterOpen \|\| editing !== undefined;/);
+  assert.doesNotMatch(src, /selectedAgent !== null;\s*\n\s*const modalOpen/, "the docked console is not part of the modal state");
   assert.match(src, /<div className="of-room" aria-hidden=\{modalOpen \? "true" : undefined\} inert=\{modalOpen \? true : undefined\}>/);
 });
 
@@ -320,8 +320,8 @@ test("the completed-answer live status lives inside the active agent dialog, wit
   assert.match(out, /<p class="of-sr" role="status" aria-live="polite" aria-atomic="true" data-live="fallback"><\/p>/);
   assert.doesNotMatch(out, /data-live="answer"/, "the answer status is inside the agent dialog, not the page root");
   const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
-  const agentStart = src.indexOf('<OfficeOverlay kind="agent"');
-  const agentEnd = src.indexOf("</OfficeOverlay>", agentStart);
+  const agentStart = src.indexOf('<aside ref={consoleRef}');
+  const agentEnd = src.indexOf("</aside>", agentStart);
   const agentOverlay = src.slice(agentStart, agentEnd);
   assert.match(agentOverlay, /<p className="of-sr" role="status" aria-live="polite" aria-atomic="true" data-live="answer">\{announcement\}<\/p>/);
   assert.match(src, /announcedAnswer\.current\.agentId !== selectedAgent\.id/);
@@ -431,7 +431,65 @@ test("a question replaced by a newer one is shown as cancelled, through the shar
 
 test("a folder-blocked question is cancelled when a new ask replaces it, and the status reads only live turns", () => {
   const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
-  assert.match(src, /const blockedRef = useRef<BlockedAsk \| null>\(null\);\n\s+blockedRef\.current = blocked;/);
+  assert.match(src, /const blockedRef = useRef<BlockedAsk \| null>\(null\);[\s\S]*?blockedRef\.current = blocked;/);
   assert.match(src, /const orphan = blockedRef\.current;[\s\S]*?if \(orphan\) setTurns\(\(prev\) => cancelPendingTurn\(prev, orphan\.agentId, orphan\.turnIndex\)\);/);
   assert.match(src, /const list = officeLiveTurns\(turns\[agent\.id\] \?\? \[\]\);/);
+});
+
+test("the selected agent is a docked console, not a modal: no dialog role, no aria-modal, no inert, and the room stays live", () => {
+  const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
+  const start = src.indexOf('<aside ref={consoleRef}');
+  const end = src.indexOf("</aside>", start);
+  assert.ok(start > 0 && end > start, "the console block exists");
+  const consoleBlock = src.slice(start, end);
+  assert.doesNotMatch(consoleBlock, /role="dialog"|aria-modal|inert=|aria-hidden=\{modalOpen/, "the console is not a modal");
+  assert.doesNotMatch(consoleBlock, /useDialogFocus|OfficeOverlay/, "no focus trap and no backdrop for the console");
+  assert.match(src, /<div className="of-stage">[\s\S]*?<aside ref=\{consoleRef\}/, "the console is rendered inside the stage over the room");
+  assert.match(src, /const modalOpen = rosterOpen \|\| editing !== undefined;/);
+  assert.match(src, /<div className="of-room" aria-hidden=\{modalOpen \? "true" : undefined\} inert=\{modalOpen \? true : undefined\}>/);
+});
+
+test("the console closes with its Close button and with Escape while focus is inside it, and returns focus to the HUD", () => {
+  const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
+  assert.match(src, /const closeConsole = \(\) => \{\s*setSelectedId\(null\);\s*getRestoreFocus\(\)\?\.focus\(\);\s*\};/);
+  assert.match(src, /<Button onClick=\{closeConsole\} label=\{`Close \$\{selectedAgent\.name\}`\}>Close<\/Button>/);
+  assert.match(src, /onKeyDown=\{\(e\) => \{[\s\S]*?if \(e\.key === "Escape"\) \{ e\.preventDefault\(\); e\.stopPropagation\(\); closeConsole\(\); \}/);
+});
+
+test("the console is styled as a premium docked panel with a reduced-motion guard and a narrow bottom sheet", () => {
+  const css = readFileSync(new URL("../office.css", import.meta.url), "utf8");
+  assert.match(css, /\.of-console \{[^}]*position: absolute;[^}]*pointer-events: auto;/);
+  assert.match(css, /\.of-console \{[^}]*backdrop-filter: blur\(22px\) saturate\(160%\);/);
+  assert.match(css, /\.of-console \{[^}]*border-radius: 18px;/);
+  assert.match(css, /\.of-console \{[^}]*bottom: 56px;/, "the console stops above the HUD Agents button");
+  assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{\s*\.of-console \{ animation: of-console-in/);
+  assert.match(css, /@media \(max-width: 720px\) \{\s*\.of-console \{[^}]*max-height: 70%;/);
+  assert.doesNotMatch(css, /\.of-console[^{]*\{[^}]*position: fixed/, "the console is not a fixed modal");
+});
+
+test("the console is focusable, takes focus only after a user selection, and removing the open agent hands focus back", () => {
+  const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
+  assert.match(src, /<aside ref=\{consoleRef\} tabIndex=\{-1\} className="of-console"/);
+  assert.match(src, /<h2 ref=\{consoleHeadingRef\} tabIndex=\{-1\} id="of-agent-title"/);
+  assert.match(src, /select: \(id\) => \{ focusConsoleOnSelect\.current = id !== null; setSelectedId\(id\); \}/);
+  assert.match(src, /onSelect=\{\(agent\) => \{ focusConsoleOnSelect\.current = true; setRosterOpen\(false\); setSelectedId\(agent\.id\); \}\}/);
+  assert.match(src, /if \(!focusConsoleOnSelect\.current\) return;\s*focusConsoleOnSelect\.current = false;\s*consoleHeadingRef\.current\?\.focus\(\);\s*\}, \[selectedId\]\);/);
+  assert.match(src, /if \(selectedId === id\) closeConsole\(\);/);
+});
+
+test("the room shift follows the console through the scene API, and a missing console clears it", () => {
+  const src = readFileSync(new URL("../OfficeScreen.tsx", import.meta.url), "utf8");
+  assert.match(src, /const consoleOpen = selectedAgent !== null;/);
+  assert.match(src, /scene\.setConsoleWidth\(sheet \? 0 : rect\.width\);/);
+  assert.match(src, /scene\.setObstruction\(\{ left: rect\.left, top: rect\.top, right: rect\.right, bottom: rect\.bottom \}\);/);
+  assert.match(src, /if \(!el\) \{ scene\.setConsoleWidth\(0\); scene\.setObstruction\(null\); return; \}/);
+  assert.match(src, /\}, \[consoleOpen, sceneStatus\]\);/);
+});
+
+test("the console and fallback layout: legible facts and a fallback margin while the console is open", () => {
+  const css = readFileSync(new URL("../office.css", import.meta.url), "utf8");
+  assert.match(css, /\.of-console \.of-facts dt \{[^}]*font-size: 11px;/);
+  assert.match(css, /\.of-fallback\[data-console="true"\] \{ padding-right: 440px; \}/);
+  assert.match(css, /\.of-fallback\[data-console="true"\] \{ padding-right: 12px; padding-bottom: 72%; \}/);
+  assert.doesNotMatch(css, /\.of-console[^{]*\{[^}]*opacity: \.[0-5]/, "no reduced-opacity console styles");
 });

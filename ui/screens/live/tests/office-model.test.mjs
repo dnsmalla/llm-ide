@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_AGENTS, MAX_AGENTS, removeAgent } from "../../meeting/agents.ts";
-import { CANCELLED_TURN, cancelPendingTurn, officeLiveTurns } from "../office-model.ts";
+import { CANCELLED_TURN, cancelPendingTurn, consoleViewShift, officeLiveTurns, rectContainsPoint } from "../office-model.ts";
 import {
   MAX_OFFICE_AGENTS,
   OFFICE_DESKS,
@@ -164,4 +164,21 @@ test("a cancelled question is shown but is neither history nor a live turn, so i
   const history = officeHistory([cancelled, answered]);
   assert.deepEqual(history, ["You\tkept", "Docs agent\tyes"]);
   assert.match(CANCELLED_TURN, /^Cancelled: replaced by another question$/);
+});
+
+test("the room shifts left by the console width (plus a gap), capped at half the canvas, and not at all for a sheet or no console", () => {
+  assert.equal(consoleViewShift(1200, 400, false), 424);
+  assert.equal(consoleViewShift(700, 400, false), 350, "capped at half the canvas");
+  assert.equal(consoleViewShift(1200, 400, true), 0, "a bottom sheet does not shift the room");
+  assert.equal(consoleViewShift(1200, 0, false), 0, "no console clears the shift");
+  assert.equal(consoleViewShift(0, 400, false), 0, "an unmeasured canvas does not shift");
+});
+
+test("a label point inside the console rectangle is hidden; the edges count as inside; no rectangle hides nothing", () => {
+  const rect = { left: 800, top: 64, right: 1200, bottom: 600 };
+  assert.equal(rectContainsPoint(rect, 900, 300), true);
+  assert.equal(rectContainsPoint(rect, 800, 64), true, "the top-left edge is inside");
+  assert.equal(rectContainsPoint(rect, 799, 300), false);
+  assert.equal(rectContainsPoint(rect, 900, 601), false);
+  assert.equal(rectContainsPoint(null, 900, 300), false);
 });
